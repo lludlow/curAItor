@@ -1004,3 +1004,37 @@ def export_catalog(dry_run: bool = True) -> dict:
         if result["exported"]:
             metadata.rebuild_index()
     return result
+
+
+def adopt_model(model_id: str) -> ModelMetadata:
+    """Export one catalog-only model: publish its sidecar and copy its material beside it.
+
+    Same path as the library-wide export, scoped to one model. Weights never move and
+    the catalog's original source assets are left intact.
+    """
+    with metadata.metadata_write_lock:
+        model = metadata.load_model(model_id)
+        if model is None:
+            raise ValueError("Model not found")
+        if model.portable:
+            return model
+        exported = _export_one(model, _export_plan(model))
+        metadata.rebuild_index()
+        return exported
+
+
+def unadopt_model(legacy: ModelMetadata) -> None:
+    """Undo ``adopt_model`` after a failed refresh: the model returns to catalog-only.
+
+    Removes only what the adoption published (verified by the sidecar's model ID) and
+    restores the previous catalog record; the catalog's own source assets were never moved.
+    """
+    with metadata.metadata_write_lock:
+        payload = safe_resolve(_lib(), legacy.relative_path)
+        current = read_sidecar(payload)
+        if current.status == "native" and (current.doc or {}).get("id") == legacy.id:
+            sidecar_path(payload).unlink(missing_ok=True)
+            if os.path.lexists(assets_path(payload)):
+                _remove(assets_path(payload))
+        metadata.save_model(legacy)
+        metadata.rebuild_index()

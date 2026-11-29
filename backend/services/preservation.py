@@ -135,12 +135,6 @@ def _hf_kind(filename: str) -> str | None:
     return None
 
 
-def legacy_capture_root(model_id: str) -> tuple[Path, str]:
-    """A new capture generation for catalog-only (not yet exported) models."""
-    relative_root = Path(config.METADATA_DIR_NAME) / 'supporting' / model_id / uuid.uuid4().hex
-    return safe_resolve(config.LIBRARY_PATH, str(relative_root)), str(relative_root)
-
-
 def rebase_capture(capture: dict, prefix: str) -> dict:
     """Return a copy whose captured paths are library-relative under ``prefix``."""
     rebased = dict(capture)
@@ -428,22 +422,24 @@ async def refresh_material(model_id: str):
         raise ValueError('Local file does not match the published SHA-256; current verification was cleared '
                          'and the previous source record retained')
 
-    if model.portable:
-        stage = transfers_dir() / f'refresh-{uuid.uuid4().hex}'
-        capture_root = stage / 'source'
-        final_prefix = str(assets_path(Path(model.relative_path)) / 'source')
-    else:
-        capture_root, final_prefix = legacy_capture_root(model_id)
-        stage = capture_root
+    # Capture into staging first. A catalog-only model is adopted (sidecar and assets
+    # published beside the file, as a download would) only after the capture succeeded,
+    # and the adoption is rolled back if the refresh fails afterwards.
+    stage = transfers_dir() / f'refresh-{uuid.uuid4().hex}'
+    capture_root = stage / 'source'
+    final_prefix = str(assets_path(Path(model.relative_path)) / 'source')
     try:
         captured = await capture_material(capture_root, final_prefix, provider, context, local_hash)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise
 
+    from .portable_catalog import adopt_model, unadopt_model
     saved = False
     replaced = None
     target = None
+    legacy = None
+    current = None
     try:
         with metadata_write_lock:
             # Reload after network I/O so concurrent personal edits are never overwritten.
@@ -455,27 +451,30 @@ async def refresh_material(model_id: str):
             current_stat = payload.stat()
             if (current_stat.st_size, current_stat.st_mtime_ns, current_stat.st_ino) != (original_stat.st_size, original_stat.st_mtime_ns, original_stat.st_ino):
                 raise ValueError('Model bytes changed during source capture; retry the refresh')
-            if current.portable:
-                assets = assets_path(payload)
-                if assets.is_symlink():
-                    raise PortableError('The assets directory is a symlink; refusing to write into it')
-                target = assets / 'source'
-                assets.mkdir(exist_ok=True)
-                if os.path.lexists(target):
-                    replaced = assets / f'.source-replaced-{uuid.uuid4().hex}'
-                    os.rename(target, replaced)
-                os.rename(capture_root, target)
-                # Keep exported material that lives outside the replaced source capture.
-                assets_prefix = str(assets_path(Path(current.relative_path))) + '/'
-                kept = [item for item in (current.preservation or {}).get('files', [])
-                        if item.get('path') and not item['path'].startswith(final_prefix + '/')
-                        and item['path'].startswith(assets_prefix)]
-                captured = {**captured, 'files': captured['files'] + kept}
+            if not current.portable:
+                legacy = current.model_copy(deep=True)
+                current = adopt_model(model_id)
+            assets = assets_path(payload)
+            if assets.is_symlink():
+                raise PortableError('The assets directory is a symlink; refusing to write into it')
+            target = assets / 'source'
+            assets.mkdir(exist_ok=True)
+            if os.path.lexists(target):
+                replaced = assets / f'.source-replaced-{uuid.uuid4().hex}'
+                os.rename(target, replaced)
+            os.rename(capture_root, target)
+            # Keep exported material that lives outside the replaced source capture.
+            assets_prefix = str(assets_path(Path(current.relative_path))) + '/'
+            kept = [item for item in (current.preservation or {}).get('files', [])
+                    if item.get('path') and not item['path'].startswith(final_prefix + '/')
+                    and item['path'].startswith(assets_prefix)]
+            captured = {**captured, 'files': captured['files'] + kept}
             current.preservation = captured
             if provider == 'civitai':
                 identity = captured['identity']
                 for key in ('model_id', 'version_id', 'file_id', 'published_sha256'):
                     setattr(current.source, key, identity[key])
+            _fill_like_download(current, provider, context, captured)
             record_verification(current, local_hash, current_stat, published=published)
             persist_model(current)
             saved = True
@@ -485,12 +484,11 @@ async def refresh_material(model_id: str):
                 os.rename(target, capture_root)
             if replaced is not None and replaced.exists():
                 os.rename(replaced, target)
-            shutil.rmtree(stage, ignore_errors=True)
-        else:
-            if replaced is not None:
-                shutil.rmtree(replaced, ignore_errors=True)
-            if current.portable:
-                shutil.rmtree(stage, ignore_errors=True)
+            if legacy is not None:
+                unadopt_model(legacy)
+        elif replaced is not None:
+            shutil.rmtree(replaced, ignore_errors=True)
+        shutil.rmtree(stage, ignore_errors=True)
     return preservation_view(current)
 
 
@@ -513,3 +511,67 @@ def _persist_mismatch(model_id: str, relative_path: str, local_hash: str, stat, 
                 rebuild_index()
             raise ValueError(f'Local file does not match the published SHA-256, and the mismatch could not be '
                              f'saved ({exc}); the model is now shown as unverified') from exc
+
+
+def _default_name(filename: str) -> str:
+    """The name scan suggests for a file (extension removed, separators as spaces)."""
+    return re.sub(r'[_-]', ' ', Path(filename).stem)
+
+
+def _fill_like_download(model, provider: str, context: dict, captured: dict) -> None:
+    """Fill what a gAItor download would have recorded, never replacing personal values.
+
+    A field counts as personal when it is in ``overrides`` or holds a non-default value.
+    """
+    from .library import suggest_file_format
+    overrides = set(model.overrides or [])
+    if provider == 'civitai':
+        version, source_model, selected = context['version'], context['model'], context['file']
+        model.source.filename = model.source.filename or selected.get('name')
+        model.source.download_url = model.source.download_url or context.get('download_url')
+        if 'name' not in overrides and source_model.get('name') and model.name == _default_name(model.filename):
+            model.name = source_model['name']
+        if 'base_model' not in overrides and not model.base_model and version.get('baseModel'):
+            model.base_model = version['baseModel']
+    elif provider == 'huggingface':
+        from . import huggingface
+        filename = context['parsed']['filename']
+        model.source.filename = model.source.filename or filename
+        if not model.source.download_url and model.source.repo_id and model.source.commit:
+            model.source.download_url = huggingface.get_download_url(model.source.repo_id, filename, model.source.commit)
+    if 'description' not in overrides and not (model.description or '').strip():
+        from .descriptions import build_description
+        cards = [{'path': item['path'], 'role': 'model-card'} for item in captured['files']
+                 if item.get('kind') == 'description' and item.get('status') == 'captured']
+        if cards:
+            model.description = build_description({'files': cards}, config.LIBRARY_PATH)
+    suggestion = suggest_file_format(model.filename) or {}
+    merged = dict(model.format or {})
+    for key, value in suggestion.items():
+        if key not in merged and f'format.{key}' not in overrides:
+            merged[key] = value
+    model.format = merged or None
+    # Uploading or deleting a thumbnail is personal; refresh never replaces that choice.
+    if not model.thumbnail and 'thumbnail' not in overrides:
+        _thumbnail_from_previews(model, captured)
+
+
+def _thumbnail_from_previews(model, captured: dict) -> None:
+    """Use the first captured preview image as the card thumbnail, as a download does."""
+    Image.MAX_IMAGE_PIXELS = 25_000_000
+    for item in captured['files']:
+        if item.get('kind') != 'preview' or item.get('status') != 'captured':
+            continue
+        if Path(item['path']).suffix.lower() not in ('.png', '.jpg', '.jpeg', '.webp', '.gif'):
+            continue
+        try:
+            with Image.open(safe_resolve(config.LIBRARY_PATH, item['path'])) as image:
+                image.thumbnail((400, 400), Image.LANCZOS)
+                buffer = BytesIO()
+                image.convert('RGB').save(buffer, format='WEBP', quality=85)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            continue
+        metadata.THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
+        (metadata.THUMBNAILS_DIR / f'{model.id}.webp').write_bytes(buffer.getvalue())
+        model.thumbnail = f'thumbnails/{model.id}.webp'
+        return
