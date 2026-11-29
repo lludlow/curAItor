@@ -54,11 +54,18 @@
   const selectedFiles = $derived((repo?.files || []).filter((f) => selected.has(f.path)));
   const selectedBytes = $derived(selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0));
   // A vision repo whose projectors were left out downloads as text-only; say so before review.
+  // Same rule as the backend's suggestions: a projector serves weights in its own folder or below it.
+  const dirOf = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+  const fits = (projector, weight) => {
+    const p = dirOf(projector), w = dirOf(weight);
+    return p === '' || w === p || w.startsWith(`${p}/`);
+  };
   const projectors = $derived((repo?.files || []).filter((f) => f.role === 'vision-projector'));
-  const missingProjector = $derived(
-    projectors.length > 0
-    && selectedFiles.some((f) => f.role === 'weights')
-    && !projectors.some((f) => selected.has(f.path) || existingMembers[f.path]));
+  const uncovered = $derived(selectedFiles.filter((f) => f.role === 'weights'
+    && !projectors.some((p) => (selected.has(p.path) || existingMembers[p.path]) && fits(p.path, f.path))));
+  const offeredProjectors = $derived(projectors.filter((p) => !selected.has(p.path)
+    && uncovered.some((w) => fits(p.path, w.path))));
+  const missingProjector = $derived(offeredProjectors.length > 0);
   const isVisionRepo = $derived(/image|vision|video/.test(repo?.pipeline_tag || ''));
 
   function toggle(path) {
@@ -193,7 +200,7 @@
       <div class="mt-3 rounded border border-yellow-700 bg-yellow-900/20 p-3 text-sm text-yellow-200" role="status">
         <p>{#if isVisionRepo}This is a vision model ({repo.pipeline_tag}).{:else}This repository publishes vision projectors.{/if} Without a projector the weights download as text-only.</p>
         <div class="mt-2 flex flex-wrap gap-2">
-          {#each projectors as file (file.path)}
+          {#each offeredProjectors as file (file.path)}
             <button class="rounded bg-yellow-700 px-3 py-1 font-mono text-xs text-white hover:bg-yellow-600" onclick={() => toggle(file.path)}>
               Add {file.path} · {formatSize(file.size || 0)}
             </button>
