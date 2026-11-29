@@ -194,13 +194,16 @@ def rename_category(old_id: str, new_id: str, new_label: str) -> list[CategoryDe
         if old_id != new_id:
             os.rename(str(old_dir), str(new_dir))
 
-    # Update all models in this category
+    # Update all models in this category. Sidecars and assets moved with the
+    # folder; rewrite their category and library-relative capture paths.
+    from .portable_catalog import _rebase_preservation, persist_model
     models = load_all_models()
     for model in models:
         if model.category == old_id:
             model.category = new_id
             model.relative_path = model.relative_path.replace(f"{old_id}/", f"{new_id}/", 1)
-            save_model(model)
+            model.preservation = _rebase_preservation(model.preservation, old_id, new_id)
+            persist_model(model, rebuild=False)
 
     save_categories(cats)
     rebuild_index()

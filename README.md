@@ -36,7 +36,8 @@ machines. Models remain editable, movable, replaceable, and removable.
   workflow links/embedded workflows, and available license/attachment files are
   captured. Hugging Face acquisitions preserve model cards, license files, config,
   tokenizer/chat-template assets, and shard indexes at the pinned commit.
-  Source captures live under `.gaitor/supporting/<model-id>/<capture-id>/`.
+  Source captures live beside the model in `<filename>.assets/source/`. Catalog-only
+  models from before portable metadata keep `.gaitor/supporting/` until exported.
 - **Source refresh:** model details show a **Preserved source material** section
   with exact identity, verification, usage, permissions, and captured/unavailable
   file lists. **Capture source material** can enrich an already downloaded model;
@@ -94,6 +95,49 @@ copies selected model files individually; automatic dependency installation,
 complete shard/config/tokenizer sync bundles remain follow-up work. New downloads
 now capture available supporting files with explicit limits and unavailable-item records. No immutability policy is imposed
 by this fork. Previously read-only files retain their existing filesystem permissions.
+
+### Normalize an existing imported archive
+
+> Not needed for portability. **Settings → Portable model metadata → Export** writes
+> sidecars and assets next to existing models without moving weights. This offline
+> migration remains available only for libraries that already planned it.
+
+The canonical managed layout is `<category>/<filename>` for model weights and
+`.gaitor/supporting/<catalog-id>/<capture-id>/` for preserved source material.
+Existing imports can be moved into this layout with the offline migration module.
+It preserves model IDs, personal names/descriptions/tags/categories, source identity,
+original manifest snapshots, every source file, previews, licenses, and generated
+historical records. Filename collisions receive a deterministic hash suffix.
+
+Use a container image containing this module. Stop gAItor before applying or rolling
+back; the explicit offline flag is required. From a checkout with Compose configured:
+
+```sh
+docker compose stop gaitor
+docker compose run --rm --no-deps --entrypoint python gaitor -m backend.migrate_layout \
+  --root /library --plan /library/.gaitor/migrations/layout/plan.json --migration-id layout
+# Review the plan before applying.
+docker compose run --rm --no-deps --entrypoint python gaitor -m backend.migrate_layout \
+  --root /library --plan /library/.gaitor/migrations/layout/plan.json --apply --offline-confirmed
+docker compose start gaitor
+```
+
+The plan contains private catalog metadata; keep it local. The migration verifies
+SHA-256 before and after each relocation, keeps an original catalog/index backup,
+and journals progress beneath `.gaitor/migrations/<migration-id>/`. Original manifests
+and checksum documents are retained as historical records; `path-map.json` alongside
+them records their current locations. Weight bytes are renamed on the same filesystem;
+cross-device moves fail safely instead of silently copying/deleting large files.
+The model/supporting files become writable by the catalog owner for normal management.
+Only empty legacy directories are removed.
+
+An interrupted migration can be resumed with the same `--apply` command and plan.
+Leave the application stopped until completion or rollback. To roll back, use the
+same command with `--rollback --offline-confirmed` instead of `--apply`. Automatic
+rollback refuses later catalog edits or conflicting old/new paths. The initial
+migration supports one weight per imported package and fails closed on grouped
+multi-weight packages, symlinks, unaccounted legacy files, stale catalogs, or hash
+mismatches. It never re-downloads weights or fetches upstream metadata.
 
 ### Published test containers
 
@@ -261,31 +305,99 @@ gAItor stores all metadata as lightweight JSON files alongside your models — n
 
 ### Library (`/library`)
 
-All library metadata lives in a hidden `.gaitor/` directory at the library root. Your actual model files are never modified.
+Each model's durable metadata lives **next to the model** in a portable sidecar
+named after the complete filename. Copy a model together with its `.json` and
+`.assets/` and it remains identified on another machine or library. The `.gaitor/`
+directory is a rebuildable catalog cache plus operational state.
 
 ```
 /library/
-├── .gaitor/                        # All gAItor metadata lives here
-│   ├── config.json                 # Library configuration and settings
-│   ├── categories.json             # Category definitions (checkpoints, loras, etc.)
-│   ├── models/                     # One JSON file per cataloged model
-│   │   ├── <model-uuid>.json       # Name, description, source URL, tags, hash, path
-│   │   └── ...
-│   ├── bookmarks/                  # One JSON file per bookmark (metadata only, no model files)
-│   │   ├── <bookmark-uuid>.json    # Name, source URL, tags, notes, target category
-│   │   └── ...
-│   ├── index.json                  # Compiled model index for fast reads
-│   ├── index_bookmarks.json        # Compiled bookmark index for fast reads
-│   └── thumbnails/                 # Thumbnail images for models and bookmarks
-│       ├── <model-uuid>.webp
-│       └── bm-<bookmark-uuid>.webp
-├── checkpoints/
-│   └── my-model.safetensors        # Actual model file (untouched)
-└── loras/
-    └── detail-enhancer.safetensors
+├── loras/
+│   ├── detail-enhancer.safetensors          # Model file (never rewritten for metadata)
+│   ├── detail-enhancer.safetensors.json     # Portable metadata (schema "portable-model", v1)
+│   └── detail-enhancer.safetensors.assets/  # Optional supporting material
+│       ├── source/                          # Captured API responses, descriptions, previews
+│       └── previews/thumbnail.webp
+├── llm/
+│   ├── example-Q4_K_M.gguf
+│   └── example-Q4_K_M.gguf.json             # Same stem, different extension: separate sidecar
+└── .gaitor/                                 # Catalog cache and operational state
+    ├── config.json, categories.json         # Library settings and category presentation
+    ├── models/<model-uuid>.json             # Catalog projection of each model
+    ├── index.json, index_bookmarks.json     # Compiled indexes for fast reads
+    ├── bookmarks/, thumbnails/              # Bookmarks and cached thumbnails
+    ├── transfers/                           # Staged downloads (excluded from scans)
+    └── supporting/                          # Legacy captures for not-yet-exported models
 ```
 
-To fully remove gAItor from your library, delete the `.gaitor/` directory. Your model files remain intact.
+The sidecar records a stable UUID, the editable name/category/description/tags/
+base model/notes plus which of them you personally set (`overrides`), exact source
+identity (Hugging Face repository and full commit, or Civitai model/version/file
+IDs), published and observed SHA-256 with the last verification result, usage
+guidance, and sidecar-relative references to supporting files. The JSON Schema is
+[`backend/schemas/portable-model.schema.json`](backend/schemas/portable-model.schema.json);
+see [`docs/portable-library-spec.md`](docs/portable-library-spec.md) for the full contract.
+
+- **Rebuild:** deleting `.gaitor/` loses no model metadata. Initializing the library
+  again imports every portable sidecar. **Settings → Rebuild catalog** does the same
+  for models copied in, moved, or edited outside gAItor. Rebuild never hashes weights
+  or contacts sources; recorded verification shows as unverified until you rehash.
+- **Edits** are written to the sidecar first (atomically), then to the catalog. If a
+  sidecar changed outside gAItor, edits are refused until you rescan. Renames and
+  moves carry the payload, sidecar, and assets together.
+- **Existing catalogs:** models cataloged before portable metadata keep working from
+  `.gaitor/`. **Settings → Export** publishes their sidecars and copies their source
+  material beside them (credentials and machine paths are redacted from the copies).
+  Weights are not moved and the old catalog is left intact.
+- **Safety:** foreign or malformed JSON at a sidecar path is never overwritten; scans
+  report it. Downloads publish behind a temporary `<filename>.importing` marker, so a
+  half-finished acquisition is never offered as a manual import.
+- Portable host sync (copying sidecars, packages, and variants to inference hosts) is
+  a later increment of the specification. Packages are refused by host sync for now.
+
+#### Packages: multi-file models
+
+Every Hugging Face download becomes a **package**: one folder with a `model.json`
+manifest, one package per source repository. Paste a repository, folder, or file URL
+in **Add Model**; the repository is pinned to its full commit and you tick the files
+you want today (for example one quant folder). Nothing obliges downloading every
+quantization.
+
+```
+llm/Qwen3.8-Flash-Next-GGUF/
+├── model.json                         # Package manifest (schema "portable-model", kind "package")
+├── model.json.assets/source/          # Model card, license, pinned repository response
+├── UD-Q4_K_XL/
+│   └── Qwen3.8-Flash-Next-UD-Q4_K_XL-0000N-of-00004.gguf   # Repo-relative paths kept exactly
+└── BF16/...                            # Added later as another variant
+```
+
+- **Variants** are explicit file lists. gAItor proposes them (a numbered shard set,
+  a folder like `S/` with its `-dense` companion, a single file) and you adjust names
+  and the entry file before downloading. Shared files such as a projector are one
+  member referenced by several variants. A projector is attached only when you
+  confirm it; a matching filename is never treated as proof.
+- **Adding a quant later** downloads into staging, verifies every file, moves the new
+  files into the package, and updates `model.json` last. Already downloaded files are
+  never copied, moved, or rewritten.
+- **Revision collisions:** if a newer commit changed a file you already have, nothing
+  is overwritten and revisions are never mixed; you can download that selection as a
+  separate revision package (`<name>@<commit>`). Identical files are reused.
+- **Verification** is per file: published SHA-256 when the publisher provides one,
+  otherwise a locally calculated hash marked "local hash only".
+- **Format and runtimes:** each variant records `model_format`, `file_format`,
+  `quantization_method`, the publisher's exact `precision` label, and
+  `compatible_runtimes` marked as a publisher claim or verified by you. Values are
+  suggestions from local evidence and stay editable; unknown values stay empty.
+- **Create package** (in a model's Group section) combines loose files, for example a
+  GGUF and its mmproj, after a preview of the exact moves. A folder that holds only
+  those files is adopted in place. Member metadata is kept in the manifest.
+- Package files keep their publisher names; gAItor never renames them, because
+  runtimes find shards and companions by name.
+
+To remove gAItor's catalog, delete `.gaitor/`. To remove portable metadata as well,
+delete the `*.json` sidecars and `*.assets/` folders next to your models. Model files
+remain intact either way.
 
 ### Hosts (`/hosts/<host_id>`)
 

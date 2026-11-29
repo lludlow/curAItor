@@ -3,6 +3,7 @@
   import { api } from '../lib/api.js';
   import { addToast } from '../lib/stores.js';
   import { formatSize } from '../lib/utils.js';
+  import HfPackagePicker from '../components/HfPackagePicker.svelte';
 
   let { onBack, prefill, onPrefillConsumed } = $props();
 
@@ -14,6 +15,7 @@
   let url = $state('');
   let resolving = $state(false);
   let resolved = $state(null);
+  let hfUrl = $state(null);
   let retrieveError = $state(null);
   let selectedFile = $state(null);
   let retrieveName = $state('');
@@ -82,8 +84,20 @@
   });
 
   // --- Retrieve functions ---
+  function isHuggingFace(value) {
+    try { return new URL(value.trim()).hostname === 'huggingface.co'; } catch { return false; }
+  }
+
   async function resolveUrl() {
     if (!url.trim()) return;
+    hfUrl = null;
+    if (isHuggingFace(url)) {
+      // Hugging Face downloads are packages: pick files and variants from the pinned repo.
+      resolved = null;
+      selectedFile = null;
+      hfUrl = url.trim();
+      return;
+    }
     resolving = true;
     retrieveError = null;
     resolved = null;
@@ -166,6 +180,7 @@
 
   function clearUrl() {
     url = '';
+    hfUrl = null;
     resolved = null;
     selectedFile = null;
     retrieveError = null;
@@ -297,6 +312,10 @@
         {resolving ? 'Resolving...' : 'Resolve'}
       </button>
     </div>
+
+    {#if hfUrl}
+      <HfPackagePicker url={hfUrl} {categories} onStarted={() => { hfUrl = null; url = ''; }} />
+    {/if}
 
     <!-- Resolved content -->
     {#if resolved}
@@ -476,7 +495,7 @@
       </div>
     {/if}
 
-    {#if !resolved && !selectedFile}
+    {#if !resolved && !selectedFile && !hfUrl}
       <div class="text-center py-12">
         <p class="text-gray-500 max-w-md mx-auto">
           Paste any model URL above - HuggingFace, CivitAI, Ollama, or any direct download link.

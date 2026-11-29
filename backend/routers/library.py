@@ -11,7 +11,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ..services.library import get_library_status, scan_for_untracked
+from ..services.library import get_library_status, scan_library as scan_library_state
 from ..services.metadata import (
     is_library_initialized,
     initialize_library,
@@ -65,8 +65,11 @@ async def initialize_library_endpoint(req: InitializeRequest):
     """Initialize the library metadata structure."""
     if is_library_initialized():
         raise HTTPException(status_code=409, detail="Library is already initialized")
+    from ..services.portable_catalog import rebuild_catalog
     lib_config = await asyncio.to_thread(initialize_library, name=req.name, template=req.template)
-    return {"message": "Library initialized", "config": lib_config.model_dump()}
+    # Portable sidecars already in the library are the durable record: import them.
+    portable = await asyncio.to_thread(rebuild_catalog, False)
+    return {"message": "Library initialized", "config": lib_config.model_dump(), "portable": portable}
 
 
 @router.post("/scan")
@@ -74,8 +77,30 @@ async def scan_library():
     """Scan library directory for untracked model files."""
     if not is_library_initialized():
         raise HTTPException(status_code=400, detail="Library not initialized. Call POST /api/library/initialize first.")
-    untracked = await asyncio.to_thread(scan_for_untracked)
-    return {"untracked": untracked, "count": len(untracked)}
+    result = await asyncio.to_thread(scan_library_state)
+    return {"untracked": result["untracked"], "count": len(result["untracked"]), "issues": result["issues"]}
+
+
+class PortableOperationRequest(BaseModel):
+    dry_run: bool = True
+
+
+@router.post("/rebuild")
+async def rebuild_from_sidecars(req: PortableOperationRequest):
+    """Materialize catalog records from portable sidecars (no hashing or network)."""
+    from ..services.portable_catalog import rebuild_catalog
+    if not is_library_initialized():
+        raise HTTPException(status_code=400, detail="Initialize the library before rebuilding")
+    return await asyncio.to_thread(rebuild_catalog, req.dry_run)
+
+
+@router.post("/export-portable")
+async def export_portable_metadata(req: PortableOperationRequest):
+    """Preview or publish sidecars and assets for catalog-only models. Never moves weights."""
+    from ..services.portable_catalog import export_catalog
+    if not is_library_initialized():
+        raise HTTPException(status_code=400, detail="Initialize the library before exporting")
+    return await asyncio.to_thread(export_catalog, req.dry_run)
 
 
 # --- Category endpoints ---

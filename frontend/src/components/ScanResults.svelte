@@ -87,6 +87,12 @@
   </div>
 
   {#if error}<p class="bg-red-900/20 px-4 py-3 text-sm text-red-300" role="alert">{error}</p>{/if}
+  {#if results.issues?.length}
+    <details class="border-b border-gray-700 px-4 py-3 text-sm">
+      <summary class="cursor-pointer text-yellow-400">{results.issues.length} metadata issue{results.issues.length !== 1 ? 's' : ''} found. Nothing was changed.</summary>
+      <ul class="mt-2 space-y-1">{#each results.issues as issue}<li class="break-words text-gray-400"><span class="text-gray-300">{issue.path}</span>: {issue.message}</li>{/each}</ul>
+    </details>
+  {/if}
 
   <div class="max-h-[80vh] divide-y divide-gray-700 overflow-y-auto">
     {#each visibleItems as item (item.relative_path)}
@@ -97,6 +103,8 @@
             <span class="break-words text-sm font-medium text-gray-200">{item.name}</span>
             <span class="rounded bg-gray-900 px-2 py-1 text-xs {item.category === 'other' ? 'text-yellow-400' : 'text-gray-400'}">{item.category === 'other' ? 'Needs review' : categoryLabel(item.category)}</span>
             <span class="text-xs text-gray-500">{formatSize(item.size)}</span>
+            {#if item.portable?.status === 'native'}<span class="rounded bg-gray-900 px-2 py-1 text-xs text-green-400" title="Saved metadata will be used as-is">{item.portable.relocated_from ? 'Moved · saved info' : 'Saved info'}</span>{/if}
+            {#if item.portable && item.portable.status !== 'native'}<span class="rounded bg-gray-900 px-2 py-1 text-xs text-yellow-400" title={(item.portable.errors || []).join('; ')}>Metadata needs repair</span>{/if}
           </div>
           <p class="mt-1 break-all text-xs text-gray-500">{item.relative_path}</p>
           {#if item.editing}

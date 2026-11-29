@@ -73,69 +73,99 @@ def get_library_status() -> dict:
     return result
 
 
-def scan_for_untracked() -> list[dict]:
-    """Scan library for model files that have no metadata entry."""
+def suggest_file_format(filename: str) -> Optional[dict]:
+    """Format suggestion for a standalone file from its name only; empty stays None."""
+    from .packages import suggest_format
+    return suggest_format([filename]) or None
+
+
+def scan_library() -> dict:
+    """Scan for uncataloged payloads and portable-metadata issues.
+
+    Reads sidecars and markers only: no hashing, network, or metadata rewrites.
+    """
+    from .portable_catalog import scan_state
     lib_path = config.LIBRARY_PATH
-    metadata_dir = config.METADATA_DIR_NAME
+    state = scan_state()
 
     existing_models = load_all_models()
     tracked_paths = {m.relative_path for m in existing_models}
+    by_id = {m.id: m for m in existing_models}
+    issues = list(state.issues)
+    from .portable_catalog import bundle_for
+    from .portable import read_document
+    for model in existing_models:
+        if not model.portable:
+            continue
+        try:
+            bundle = bundle_for(model)
+        except ValueError:
+            continue
+        if bundle.anchor.exists() and read_document(bundle).status == "missing":
+            issues.append({"type": "missing-sidecar", "path": str(bundle.metadata.relative_to(lib_path)), "id": model.id,
+                           "message": "Portable metadata is missing; rebuild the catalog to recreate it"})
 
     untracked = []
     all_categories = load_categories()
     category_ids = {category.id for category in all_categories}
     manifest_cache = {}
-    for root, dirs, files in os.walk(lib_path):
-        # Skip the metadata directory
-        dirs[:] = [d for d in dirs if d != metadata_dir]
+    for item in state.payloads:
+        filepath = item.path
+        rel_path = item.relative_path
+        if rel_path in tracked_paths:
+            continue
+        filename = filepath.name
+        ext = filepath.suffix.lower()
 
-        for filename in files:
-            filepath = Path(root) / filename
-            ext = filepath.suffix.lower()
-            if filepath.is_symlink():
-                continue
-            if ext not in config.MODEL_EXTENSIONS:
-                continue
-
-            rel_path = str(filepath.relative_to(lib_path))
-            if rel_path in tracked_paths:
-                continue
-
-            guessed_category = category_from_path(rel_path, all_categories)
-            suggested_name = None
+        guessed_category = category_from_path(rel_path, all_categories)
+        suggested_name = None
+        portable = None
+        if item.sidecar.status in ("native", "future"):
+            doc = item.sidecar.doc
+            meta = doc.get("metadata") or {}
+            portable = {"status": item.sidecar.status, "id": doc.get("id"),
+                        "name": meta.get("name"), "category": meta.get("category")}
+            if doc.get("id") in by_id:
+                portable["relocated_from"] = by_id[doc["id"]].relative_path
+            suggested_name = meta.get("name")
+            if meta.get("category"):
+                guessed_category = meta["category"]
+        elif item.sidecar.exists:
+            portable = {"status": item.sidecar.status, "errors": item.sidecar.errors}
+        else:
             archive = find_archive_manifest(rel_path, manifest_cache)
             if archive:
                 from .archive_import import category_for_manifest
                 manifest_path, manifest = archive
                 entry_path = str(filepath.relative_to(manifest_path.parent))
-                item = next((f for f in manifest["files"] if f.get("path") == entry_path), None)
-                if item is not None:
+                entry = next((f for f in manifest["files"] if f.get("path") == entry_path), None)
+                if entry is not None:
                     # Tokenizer/config binaries are supporting material, not models.
-                    if item.get("role") != "weights":
+                    if entry.get("role") != "weights":
                         continue
                     category = category_for_manifest(manifest)
                     if category in category_ids and category != "other":
                         guessed_category = category
                     suggested_name = manifest.get("name")
 
-            try:
-                stat = filepath.stat()
-                size = stat.st_size
-            except OSError:
-                size = 0
+        untracked.append({
+            "filename": filename,
+            "relative_path": rel_path,
+            "size": item.size,
+            "extension": ext,
+            "guessed_category": guessed_category,
+            "suggested_name": suggested_name,
+            "parent_folder": filepath.parent.name,
+            "portable": portable,
+        })
 
-            untracked.append({
-                "filename": filename,
-                "relative_path": rel_path,
-                "size": size,
-                "extension": ext,
-                "guessed_category": guessed_category,
-                "suggested_name": suggested_name,
-                "parent_folder": filepath.parent.name,
-            })
+    logger.info(f"Scan found {len(untracked)} untracked model files and {len(issues)} issues")
+    return {"untracked": untracked, "issues": issues}
 
-    logger.info(f"Scan found {len(untracked)} untracked model files")
-    return untracked
+
+def scan_for_untracked() -> list[dict]:
+    """Scan library for model files that have no metadata entry."""
+    return scan_library()["untracked"]
 
 
 def catalog_model(
@@ -151,6 +181,7 @@ def catalog_model(
 ) -> ModelMetadata:
     """Create a metadata entry for an existing file in the library.
     preserve_path keeps scan results in place; legacy callers may request relocation."""
+    from .portable_catalog import import_payload_sidecar, publish_initial_sidecar
     filepath = safe_resolve(config.LIBRARY_PATH, relative_path)
 
     if not filepath.exists():
@@ -161,6 +192,13 @@ def catalog_model(
         existing = next((m for m in load_all_models() if m.relative_path == relative_path), None)
         if existing:
             return existing
+    # Existing native metadata is authoritative over the request's initial choices;
+    # invalid or foreign JSON at the sidecar path raises instead of being replaced.
+    imported = import_payload_sidecar(relative_path)
+    if imported is not None:
+        return imported
+
+    if preserve_path:
         archive = find_archive_manifest(relative_path)
         if archive:
             from .archive_import import model_from_archive
@@ -218,6 +256,9 @@ def catalog_model(
         updated_at=now,
     )
 
+    # Durable metadata first: a bare payload becomes portable when cataloged.
+    model.format = suggest_file_format(model.filename)
+    publish_initial_sidecar(model)
     save_model(model)
     if not _defer_index:
         rebuild_index()
@@ -235,7 +276,8 @@ def upload_model(
     subfolder: Optional[str] = None,
     base_model: Optional[str] = None,
 ) -> ModelMetadata:
-    """Handle an uploaded model file - stream to disk, catalog it."""
+    """Stream an upload into staging, hash it, and publish it with its sidecar."""
+    from .portable_catalog import free_destination, publish_staged_bundle, record_verification, transfers_dir
     ensure_metadata_dir()
 
     # Sanitize filename to prevent path traversal
@@ -245,20 +287,14 @@ def upload_model(
     sub_path = f"{category}/{subfolder}" if subfolder else category
     dest_dir = safe_resolve(config.LIBRARY_PATH, sub_path)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    dest_path = dest_dir / safe_name
+    # Avoid overwriting a payload or another model's sidecar/assets.
+    dest_path = free_destination(dest_dir, safe_name)
 
-    # Avoid overwriting
-    if dest_path.exists():
-        stem = dest_path.stem
-        suffix = dest_path.suffix
-        counter = 1
-        while dest_path.exists():
-            dest_path = dest_dir / f"{stem}_{counter}{suffix}"
-            counter += 1
-
-    # Stream to temp file then rename (atomic-ish)
-    tmp_path = dest_path.with_suffix(dest_path.suffix + ".uploading")
+    stage = transfers_dir() / f"upload-{uuid.uuid4().hex}"
+    stage.mkdir()
+    tmp_path = stage / "payload"
     total_size = 0
+    digest = hashlib.sha256()
     try:
         with open(tmp_path, "wb") as f:
             while True:
@@ -269,51 +305,59 @@ def upload_model(
                 if total_size > config.MAX_UPLOAD_SIZE:
                     raise ValueError(f"Upload exceeds maximum size ({config.MAX_UPLOAD_SIZE} bytes)")
                 f.write(chunk)
-        os.replace(str(tmp_path), str(dest_path))
-    except Exception:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+                digest.update(chunk)
 
-    relative_path = str(dest_path.relative_to(config.LIBRARY_PATH))
-    now = to_iso(get_now())
+        relative_path = str(dest_path.relative_to(config.LIBRARY_PATH))
+        now = to_iso(get_now())
+        model = ModelMetadata(
+            id=str(uuid.uuid4()),
+            name=name or dest_path.stem,
+            filename=dest_path.name,
+            category=category,
+            relative_path=relative_path,
+            size=total_size,
+            source=ModelSource(provider="upload"),
+            description=description,
+            tags=tags or [],
+            base_model=base_model or None,
+            created_at=now,
+            updated_at=now,
+        )
+        record_verification(model, digest.hexdigest(), tmp_path.stat())
+        model.format = suggest_file_format(model.filename)
+        publish_staged_bundle(model, tmp_path)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
 
-    model = ModelMetadata(
-        id=str(uuid.uuid4()),
-        name=name or dest_path.stem,
-        filename=dest_path.name,
-        category=category,
-        relative_path=relative_path,
-        size=total_size,
-        source=ModelSource(provider="upload"),
-        description=description,
-        tags=tags or [],
-        base_model=base_model or None,
-        created_at=now,
-        updated_at=now,
-    )
-
-    save_model(model)
-    rebuild_index()
     logger.info(f"Uploaded model: {name} ({relative_path}, {total_size} bytes)")
     return model
+
+
+EDITABLE_FIELDS = ("name", "description", "category", "tags", "base_model", "notes")
 
 
 def update_model_metadata(
     model_id: str,
     updates: dict,
 ) -> ModelMetadata:
-    """Update a model's metadata. Handles category/subfolder moves and file renames."""
+    """Update a model's metadata. Handles category/subfolder moves and file renames.
+
+    Portable models write their sidecar before the catalog and move their payload,
+    sidecar, and assets together.
+    """
+    from .metadata import metadata_write_lock
+    from .portable import PortableConflict
+    from .portable_catalog import persist_model, relocate_bundle
     model = load_model(model_id)
     if not model:
         raise ValueError(f"Model not found: {model_id}")
+    if (model.portable or {}).get("read_only"):
+        raise PortableConflict("This model's metadata uses an unsupported schema version and is read-only")
 
     now = to_iso(get_now())
     changed_fields = {}
 
-    for field in ("name", "description", "category", "tags", "base_model"):
+    for field in EDITABLE_FIELDS:
         if field in updates:
             new_val = updates[field]
             if field == "base_model" and not new_val:
@@ -324,6 +368,9 @@ def update_model_metadata(
                     "to": new_val,
                 }
                 setattr(model, field, new_val)
+                if field not in model.overrides:
+                    # Blank values count: refresh must never repopulate them.
+                    model.overrides.append(field)
 
     # Handle source_url
     if "source_url" in updates:
@@ -346,13 +393,13 @@ def update_model_metadata(
     if "thumbnail" in updates:
         model.thumbnail = updates["thumbnail"]
         model.updated_at = now
-        save_model(model)
-        rebuild_index()
-        return model
+        return persist_model(model)
 
     # Handle filename rename
     new_filename = None
-    if "filename" in updates and updates["filename"] is not None:
+    if model.kind == "package" and updates.get("filename") and updates["filename"].strip() != model.filename:
+        raise PortableConflict("Package members keep their publisher filenames; rename the package instead")
+    if model.kind != "package" and "filename" in updates and updates["filename"] is not None:
         raw = updates["filename"].strip()
         if raw and raw != model.filename:
             old_ext = model.filename.rsplit(".", 1)[-1] if "." in model.filename else ""
@@ -386,61 +433,74 @@ def update_model_metadata(
     target_path = target_dir / target_filename
 
     old_path = safe_resolve(config.LIBRARY_PATH, model.relative_path)
-    if old_path.is_file() and target_path != old_path:
-        target_dir.mkdir(parents=True, exist_ok=True)
-        if target_path.exists():
-            raise ValueError(f"A file named '{target_filename}' already exists at target location")
-        shutil.move(str(old_path), str(target_path))
-        cleanup_empty_parents(old_path, config.LIBRARY_PATH)
-        model.filename = target_filename
-        model.relative_path = str(target_path.relative_to(config.LIBRARY_PATH))
-    elif new_filename:
-        model.filename = target_filename
-        model.relative_path = str(target_path.relative_to(config.LIBRARY_PATH))
+    movable = old_path.is_dir() if model.kind == "package" else old_path.is_file()
+    with metadata_write_lock:
+        if movable and target_path != old_path:
+            if model.portable:
+                model.updated_at = now
+                relocate_bundle(model, target_path)
+            else:
+                target_dir.mkdir(parents=True, exist_ok=True)
+                if target_path.exists():
+                    raise ValueError(f"A file named '{target_filename}' already exists at target location")
+                shutil.move(str(old_path), str(target_path))
+                model.filename = target_filename
+                model.relative_path = str(target_path.relative_to(config.LIBRARY_PATH))
+            cleanup_empty_parents(old_path, config.LIBRARY_PATH)
+        elif new_filename:
+            model.filename = target_filename
+            model.relative_path = str(target_path.relative_to(config.LIBRARY_PATH))
 
-    if changed_fields:
-        model.updated_at = now
-        save_model(model)
-        rebuild_index()
+        if changed_fields:
+            model.updated_at = now
+            persist_model(model)
 
     return model
 
 
 def rename_model(model_id: str, new_name: str, rename_file: bool = True) -> ModelMetadata:
     """Rename a model - updates metadata and optionally the physical file."""
+    from .metadata import metadata_write_lock
+    from .portable_catalog import persist_model, relocate_bundle
     model = load_model(model_id)
     if not model:
         raise ValueError(f"Model not found: {model_id}")
 
     old_name = model.name
-    old_filename = model.filename
     now = to_iso(get_now())
 
     model.name = new_name
-
-    if rename_file:
-        old_path = safe_resolve(config.LIBRARY_PATH, model.relative_path)
-        ext = old_path.suffix
-        new_filename = sanitize_filename(new_name, ext)
-        new_path = old_path.parent / new_filename
-
-        # Verify new path stays within library
-        if not new_path.resolve().is_relative_to(config.LIBRARY_PATH.resolve()):
-            raise ValueError("Rename would escape library directory")
-
-        try:
-            os.rename(str(old_path), str(new_path))
-            model.filename = new_filename
-            model.relative_path = str(new_path.relative_to(config.LIBRARY_PATH))
-        except FileNotFoundError:
-            pass  # source gone, just update metadata
-        except FileExistsError:
-            raise ValueError(f"A file named '{new_filename}' already exists")
-
+    if "name" not in model.overrides:
+        model.overrides.append("name")
     model.updated_at = now
 
-    save_model(model)
-    rebuild_index()
+    with metadata_write_lock:
+        if rename_file:
+            old_path = safe_resolve(config.LIBRARY_PATH, model.relative_path)
+            ext = "" if model.kind == "package" else old_path.suffix
+            new_filename = sanitize_filename(new_name, ext)
+            new_path = old_path.parent / new_filename
+
+            # Verify new path stays within library
+            if not new_path.resolve().is_relative_to(config.LIBRARY_PATH.resolve()):
+                raise ValueError("Rename would escape library directory")
+
+            if model.portable and (old_path.is_dir() if model.kind == "package" else old_path.is_file()):
+                if new_path != old_path:
+                    relocate_bundle(model, new_path)
+            else:
+                try:
+                    if new_path.exists() and new_path != old_path:
+                        raise FileExistsError
+                    os.rename(str(old_path), str(new_path))
+                    model.filename = new_filename
+                    model.relative_path = str(new_path.relative_to(config.LIBRARY_PATH))
+                except FileNotFoundError:
+                    pass  # source gone, just update metadata
+                except FileExistsError:
+                    raise ValueError(f"A file named '{new_filename}' already exists")
+
+        persist_model(model)
     logger.info(f"Renamed model: {old_name} → {new_name}")
     return model
 
@@ -448,6 +508,7 @@ def rename_model(model_id: str, new_name: str, rename_file: bool = True) -> Mode
 def delete_library_model(model_id: str, delete_file: bool = True) -> dict:
     """Delete a model from the library and cascade-remove from all hosts."""
     from .sync import list_hosts, get_host_models, remove_from_host
+    from .portable_catalog import delete_bundle
 
     model = load_model(model_id)
     if not model:
@@ -477,7 +538,12 @@ def delete_library_model(model_id: str, delete_file: bool = True) -> dict:
 
     if delete_file:
         filepath = safe_resolve(config.LIBRARY_PATH, model.relative_path)
-        if filepath.exists():
+        if model.portable:
+            removed = delete_bundle(model)
+            result["file_deleted"] = bool(removed) if model.kind == "package" else model.relative_path in removed
+            result["removed_paths"] = removed
+            cleanup_empty_parents(filepath, config.LIBRARY_PATH)
+        elif filepath.exists():
             filepath.unlink()
             result["file_deleted"] = True
             logger.info(f"Deleted model file: {filepath}")
@@ -490,15 +556,22 @@ def delete_library_model(model_id: str, delete_file: bool = True) -> dict:
 
 
 def compute_hash(model_id: str) -> Optional[str]:
-    """Compute SHA-256 hash for a model file. Returns the hash string."""
+    """Hash local bytes and record the observation (and verification) durably."""
+    from .metadata import metadata_write_lock
+    from .portable_catalog import persist_model, record_verification
     model = load_model(model_id)
     if not model:
         return None
+    if model.kind == "package":
+        from .packages import hash_package
+        hash_package(model_id)
+        return "package"
 
     filepath = safe_resolve(config.LIBRARY_PATH, model.relative_path)
     if not filepath.exists():
         return None
 
+    before = filepath.stat()
     sha256 = hashlib.sha256()
     with open(filepath, "rb") as f:
         while True:
@@ -508,9 +581,16 @@ def compute_hash(model_id: str) -> Optional[str]:
             sha256.update(chunk)
 
     hash_value = sha256.hexdigest()
-    model.hash = {"sha256": hash_value}
-    model.updated_at = to_iso(get_now())
-    save_model(model)
-    rebuild_index()
+    with metadata_write_lock:
+        # Reload so a concurrent edit is not overwritten by the copy read before hashing.
+        fresh = load_model(model_id)
+        if fresh is None or fresh.relative_path != model.relative_path:
+            return None
+        after = filepath.stat()
+        if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+            raise ValueError("Model bytes changed while hashing; retry")
+        record_verification(fresh, hash_value, after)
+        fresh.updated_at = to_iso(get_now())
+        persist_model(fresh)
     logger.info(f"Computed hash for {model.name}: {hash_value[:16]}...")
     return hash_value

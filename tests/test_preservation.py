@@ -241,7 +241,7 @@ def test_hf_supporting_assets_are_pinned_and_chat_template_is_detected(monkeypat
     monkeypatch.setattr(preservation, 'validate_public_url', lambda url: None)
     context = {'info': {'commit': commit, 'raw': {'sha': commit, 'cardData': {}}}, 'files': files,
                'parsed': {'repo_id': 'org/repo', 'filename': 'model.safetensors'}, 'sha256': DIGEST}
-    capture = asyncio.run(preservation.capture_material('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'huggingface', context, DIGEST))
+    capture = asyncio.run(preservation.capture_material(isolated / 'capture', 'capture', 'huggingface', context, DIGEST))
     for kind in ('description', 'license', 'config', 'tokenizer', 'chat-template', 'shard-index'):
         assert any(file['kind'] == kind and file['status'] == 'captured' for file in capture['files'])
     assert all('/resolve/' + commit + '/' in path for path in seen)

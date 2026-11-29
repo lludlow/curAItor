@@ -4,6 +4,7 @@ External model retrieval API endpoints.
 import asyncio
 import logging
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from typing import Optional
 
@@ -145,3 +146,97 @@ async def get_civitai_model(model_id: str):
     except Exception as e:
         logger.error(f"Failed to get CivitAI model: {e}")
         raise HTTPException(status_code=502, detail="Failed to get model info")
+
+
+# --- Hugging Face packages -------------------------------------------------------
+
+class InspectRequest(BaseModel):
+    url: str
+
+
+class PackagePlanRequest(BaseModel):
+    repo_id: str
+    commit: str
+    paths: list[str]
+    separate_revision: bool = False
+
+
+class PackageDownloadRequest(PackagePlanRequest):
+    category: str = "llm"
+    variants: Optional[list[dict]] = None
+    name: Optional[str] = None
+    description: Optional[str] = None
+    tags: Optional[list[str]] = None
+    base_model: Optional[str] = None
+
+
+def _collision_response(exc):
+    return JSONResponse(status_code=409, content={"detail": str(exc), "collisions": exc.paths,
+                                                  "package_id": exc.package_id})
+
+
+@router.post("/hf/inspect")
+async def inspect_hf_repo(req: InspectRequest):
+    """Pin a repository to its full commit and list every file for selection."""
+    from ..services.packages import inspect_repo
+    try:
+        return await inspect_repo(req.url)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Failed to inspect Hugging Face repository: {e}")
+        raise HTTPException(status_code=502, detail="Failed to read the Hugging Face repository")
+
+
+@router.post("/hf/propose")
+async def propose_hf_package(req: PackagePlanRequest):
+    """Where a selection would go, which files are reused, and the proposed variants."""
+    from ..services.packages import RevisionCollision, plan_acquisition, prepare_variants
+    from ..services.portable import PortableError
+    try:
+        plan = await plan_acquisition(req.repo_id, req.commit, req.paths, separate_revision=req.separate_revision)
+        info = await huggingface.get_repo_info(req.repo_id, plan["commit"])
+        proposal, _variants = prepare_variants(plan, None, info.get("tags") or [])
+    except RevisionCollision as exc:
+        return _collision_response(exc)
+    except PortableError as exc:
+        # A proposal is only a starting point; report what the user must adjust.
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+    target = plan["target"]
+    return {"commit": plan["commit"], "proposal": proposal, "reuse": sorted(plan["reuse"]),
+            "target": {"id": target.id, "name": target.name, "relative_path": target.relative_path} if target else None,
+            "download_bytes": sum(f["size"] for p, f in plan["files"].items() if p not in plan["reuse"])}
+
+
+@router.post("/hf/package")
+async def download_hf_package(req: PackageDownloadRequest):
+    """Validate a selection and its variants, then download it as a background task."""
+    from ..services.tasks import CancelledByUser
+    from ..services.packages import RevisionCollision, acquire, plan_acquisition, prepare_variants
+    from ..services.portable import PortableError
+    try:
+        plan = await plan_acquisition(req.repo_id, req.commit, req.paths, separate_revision=req.separate_revision)
+        prepare_variants(plan, req.variants)  # fail before any bytes move
+    except RevisionCollision as exc:
+        return _collision_response(exc)
+    except PortableError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+    label = req.name or req.repo_id
+    task_id = task_manager.create_task("download", f"Downloading {len(req.paths)} file(s) from {label}")
+
+    async def _run():
+        try:
+            def progress(done, total):
+                task_manager.update_progress(task_id, done, total)
+            model = await acquire(plan, variants=req.variants, category=req.category, name=req.name,
+                                  description=req.description, tags=req.tags, base_model=req.base_model,
+                                  progress_callback=progress)
+            task_manager.complete_task(task_id, f"Saved {model.name} ({len(req.paths)} file(s))")
+        except (CancelledByUser, asyncio.CancelledError):
+            logger.info(f"Package download cancelled: {label}")
+        except Exception as e:
+            logger.error(f"Package download failed: {e}")
+            task_manager.fail_task(task_id, str(e))
+
+    task_manager.set_asyncio_task(task_id, asyncio.create_task(_run()))
+    return {"task_id": task_id, "status": "started"}
