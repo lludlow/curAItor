@@ -379,7 +379,12 @@ llm/Qwen3.8-Flash-Next-GGUF/
   a folder like `S/` with its `-dense` companion, a single file) and you adjust names
   and the entry file before downloading. Shared files such as a projector are one
   member referenced by several variants. A projector is attached only when you
-  confirm it; a matching filename is never treated as proof.
+  confirm it; a matching filename is never treated as proof. When it is the only
+  projector beside a variant's weights, the confirmation starts ticked.
+- **Vision models:** if a repository publishes projectors (`mmproj-*`) and you select
+  weights without one, the picker warns that the download will be text-only and
+  offers each projector. A projector added later can be attached to variants already
+  in the package, and new quants are offered the projector the package holds.
 - **Adding a quant later** downloads into staging, verifies every file, moves the new
   files into the package, and updates `model.json` last. Already downloaded files are
   never copied, moved, or rewritten.

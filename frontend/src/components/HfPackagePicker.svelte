@@ -53,6 +53,13 @@
   });
   const selectedFiles = $derived((repo?.files || []).filter((f) => selected.has(f.path)));
   const selectedBytes = $derived(selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0));
+  // A vision repo whose projectors were left out downloads as text-only; say so before review.
+  const projectors = $derived((repo?.files || []).filter((f) => f.role === 'vision-projector'));
+  const missingProjector = $derived(
+    projectors.length > 0
+    && selectedFiles.some((f) => f.role === 'weights')
+    && !projectors.some((f) => selected.has(f.path) || existingMembers[f.path]));
+  const isVisionRepo = $derived(/image|vision|video/.test(repo?.pipeline_tag || ''));
 
   function toggle(path) {
     const next = new Set(selected);
@@ -78,7 +85,9 @@
     try {
       review = await api.proposeHfPackage({ repo_id: repo.repo_id, commit: repo.commit, paths: [...selected], separate_revision: separateRevision });
       variants = review.proposal.variants.map((v) => ({ ...v, original: v.format || {}, overrides: [] }));
-      confirmed = {};
+      // A sole matching projector starts ticked; the user still confirms by downloading.
+      confirmed = Object.fromEntries((review.proposal.suggestions || [])
+        .filter((s) => s.recommended).map((s) => [`${s.variant}|${s.file}`, true]));
     } catch (err) {
       review = null;
       if (err.status === 409 && err.body?.collisions) collision = err.body;
@@ -92,7 +101,12 @@
     propose();
   }
 
-  const suggestionsFor = (variantId) => (review?.proposal.suggestions || []).filter((s) => s.variant === variantId);
+  const suggestionsFor = (variantId) => (review?.proposal.suggestions || []).filter((s) => s.variant === variantId && !s.existing);
+  const existingSuggestions = $derived((review?.proposal.suggestions || []).filter((s) => s.existing));
+
+  function payloadAttachments() {
+    return existingSuggestions.filter((s) => confirmed[`${s.variant}|${s.file}`]).map((s) => ({ variant: s.variant, file: s.file }));
+  }
 
   function payloadVariants() {
     return variants.map((variant) => {
@@ -113,7 +127,7 @@
     try {
       await api.downloadHfPackage({
         repo_id: repo.repo_id, commit: repo.commit, paths: [...selected], separate_revision: separateRevision,
-        variants: payloadVariants(), category, name, base_model: baseModel || null,
+        variants: payloadVariants(), attachments: payloadAttachments(), category, name, base_model: baseModel || null,
       });
       addToast({ type: 'info', title: 'Download started', message: `${selected.size} file(s) from ${repo.repo_id}` });
       onStarted?.();
@@ -175,6 +189,19 @@
       {/each}
     </div>
 
+    {#if missingProjector}
+      <div class="mt-3 rounded border border-yellow-700 bg-yellow-900/20 p-3 text-sm text-yellow-200" role="status">
+        <p>{#if isVisionRepo}This is a vision model ({repo.pipeline_tag}).{:else}This repository publishes vision projectors.{/if} Without a projector the weights download as text-only.</p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          {#each projectors as file (file.path)}
+            <button class="rounded bg-yellow-700 px-3 py-1 font-mono text-xs text-white hover:bg-yellow-600" onclick={() => toggle(file.path)}>
+              Add {file.path} · {formatSize(file.size || 0)}
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
     <div class="mt-3 flex flex-wrap items-center gap-3">
       <span class="text-sm text-gray-400">{selected.size} selected · {formatSize(selectedBytes)}</span>
       <button class="rounded bg-gray-700 px-4 py-2 text-sm text-gray-200 hover:bg-gray-600 disabled:opacity-50" disabled={!selected.size} onclick={propose}>Review variants</button>
@@ -219,12 +246,24 @@
             {#each suggestionsFor(variant.id) as suggestion}
               <label class="mt-2 flex items-start gap-2 text-xs text-gray-300">
                 <input type="checkbox" bind:checked={confirmed[`${variant.id}|${suggestion.file}`]} />
-                <span>Attach <span class="font-mono">{suggestion.file}</span> as this variant's {suggestion.role}. <span class="text-gray-500">Only if you know it belongs; the name alone doesn't prove it.</span></span>
+                <span>Attach <span class="font-mono">{suggestion.file}</span> as this variant's {suggestion.role}. <span class="text-gray-500">{suggestion.recommended ? "It's the only projector beside these weights; untick it if it doesn't belong." : "Only if you know it belongs; the name alone doesn't prove it."}</span></span>
               </label>
             {/each}
             <FormatEditor format={variant.format} overrides={variant.overrides} onSave={async (values) => editFormat(variant, values)} />
           </div>
         {/each}
+
+        {#if existingSuggestions.length}
+          <div class="mt-3 rounded border border-gray-700 bg-gray-900/60 p-3">
+            <p class="text-xs text-gray-400">Variants already in {review.target?.name}</p>
+            {#each existingSuggestions as suggestion (`${suggestion.variant}|${suggestion.file}`)}
+              <label class="mt-2 flex items-start gap-2 text-xs text-gray-300">
+                <input type="checkbox" bind:checked={confirmed[`${suggestion.variant}|${suggestion.file}`]} />
+                <span>Attach <span class="font-mono">{suggestion.file}</span> to <strong>{suggestion.variant_name}</strong> as its {suggestion.role}.</span>
+              </label>
+            {/each}
+          </div>
+        {/if}
 
         {#if error}<p class="mt-3 text-sm text-red-400" role="alert">{error}</p>{/if}
         <button class="mt-4 rounded bg-green-600 px-4 py-2 text-sm text-white hover:bg-green-500 disabled:opacity-50" disabled={submitting} onclick={download}>

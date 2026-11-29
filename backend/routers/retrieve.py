@@ -168,6 +168,7 @@ class PackageDownloadRequest(PackagePlanRequest):
     description: Optional[str] = None
     tags: Optional[list[str]] = None
     base_model: Optional[str] = None
+    attachments: Optional[list[dict]] = None  # projectors onto variants already in the package
 
 
 def _collision_response(exc):
@@ -216,7 +217,7 @@ async def download_hf_package(req: PackageDownloadRequest):
     from ..services.portable import PortableError
     try:
         plan = await plan_acquisition(req.repo_id, req.commit, req.paths, separate_revision=req.separate_revision)
-        prepare_variants(plan, req.variants)  # fail before any bytes move
+        prepare_variants(plan, req.variants, attachments=req.attachments)  # fail before any bytes move
     except RevisionCollision as exc:
         return _collision_response(exc)
     except PortableError as exc:
@@ -230,7 +231,7 @@ async def download_hf_package(req: PackageDownloadRequest):
                 task_manager.update_progress(task_id, done, total)
             model = await acquire(plan, variants=req.variants, category=req.category, name=req.name,
                                   description=req.description, tags=req.tags, base_model=req.base_model,
-                                  progress_callback=progress)
+                                  progress_callback=progress, attachments=req.attachments)
             task_manager.complete_task(task_id, f"Saved {model.name} ({len(req.paths)} file(s))")
         except (CancelledByUser, asyncio.CancelledError):
             logger.info(f"Package download cancelled: {label}")

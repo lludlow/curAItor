@@ -502,3 +502,89 @@ def test_deleted_package_manifest_is_restored_by_rebuild(lib):
     assert any(i["type"] == "missing-sidecar" for i in library.scan_library()["issues"])
     assert portable_catalog.rebuild_catalog()["restored"] == [f"{model.relative_path}/model.json"]
     assert portable_catalog.package_status(metadata.load_model(model.id))["variants"][0]["complete"]
+
+
+# A sole projector beside the weights is preselected for confirmation; several are not.
+def test_only_projector_is_recommended():
+    one = packages.propose_variants([{"path": p} for p in ["Q8_0/Qwen-Q8_0.gguf", "mmproj-F16.gguf"]])
+    assert [(s["file"], s["recommended"]) for s in one["suggestions"]] == [("mmproj-F16.gguf", True)]
+    assert one["variants"][0]["relationships"] == []  # still never attached by the proposal
+    two = packages.propose_variants([{"path": p} for p in ["Q8_0/Qwen-Q8_0.gguf", "mmproj-F16.gguf", "mmproj-BF16.gguf"]])
+    assert {s["file"] for s in two["suggestions"]} == {"mmproj-F16.gguf", "mmproj-BF16.gguf"}
+    assert not any(s["recommended"] for s in two["suggestions"])
+
+
+# A projector downloaded later can be attached to variants already in the package.
+def test_projector_attaches_to_existing_variants(lib):
+    model = acquire("unsloth/Qwen-GGUF", A, ["Q8_0/Qwen-Q8_0.gguf"])
+    variant_id = model.package["variants"][0]["id"]
+
+    async def propose():
+        plan = await packages.plan_acquisition("unsloth/Qwen-GGUF", A, ["mmproj-F16.gguf"])
+        return packages.prepare_variants(plan, None)[0]
+    suggestions = asyncio.run(propose())["suggestions"]
+    assert [(s["variant"], s["existing"], s["recommended"]) for s in suggestions] == [(variant_id, True, True)]
+
+    extended = acquire("unsloth/Qwen-GGUF", A, ["mmproj-F16.gguf"],
+                       attachments=[{"variant": variant_id, "file": "mmproj-F16.gguf"}])
+    variant = extended.package["variants"][0]
+    assert extended.id == model.id and len(extended.package["variants"]) == 1
+    assert variant["required"] == ["mmproj-F16.gguf"]
+    assert variant["relationships"] == [{"role": "vision-projector", "file": "mmproj-F16.gguf", "basis": "user-selected"}]
+    assert manifest(lib, extended)["variants"][0]["relationships"] == variant["relationships"]
+    assert portable_catalog.package_status(metadata.load_model(model.id))["variants"][0]["complete"]
+
+    async def propose_again():  # an attached variant is not offered a second projector
+        plan = await packages.plan_acquisition("unsloth/Qwen-GGUF", A, ["mmproj-F16.gguf"])
+        return packages.prepare_variants(plan, None)[0]
+    assert asyncio.run(propose_again())["suggestions"] == []
+
+
+def test_bad_attachments_fail_before_downloading(lib, fake_hf):
+    with pytest.raises(portable.PortableError, match="existing package"):
+        acquire("unsloth/Qwen-GGUF", A, ["Q8_0/Qwen-Q8_0.gguf", "mmproj-F16.gguf"],
+                attachments=[{"variant": "x", "file": "mmproj-F16.gguf"}])
+    model = acquire("unsloth/Qwen-GGUF", A, ["Q8_0/Qwen-Q8_0.gguf"])
+    variant_id = model.package["variants"][0]["id"]
+    fake_hf.clear()
+    for attachment, message in [({"variant": "nope", "file": "mmproj-F16.gguf"}, "not in"),
+                                ({"variant": variant_id, "file": "README.md"}, "neither selected"),
+                                ({"variant": variant_id, "file": "Q8_0/Qwen-Q8_0.gguf"}, "not a vision projector")]:
+        with pytest.raises(portable.PortableError, match=message):
+            acquire("unsloth/Qwen-GGUF", A, ["mmproj-F16.gguf"], attachments=[attachment])
+    assert fake_hf == []
+
+
+# Hugging Face model cards may list base_model; both fields take the first entry.
+def test_list_base_model_fills_base_family(lib, monkeypatch):
+    original = huggingface.get_repo_info.side_effect
+
+    async def info(repo_id, revision="main"):
+        result = await original(repo_id, revision)
+        result["raw"]["cardData"]["base_model"] = ["Qwen/Qwen-Base", "Qwen/Other"]
+        return result
+    monkeypatch.setattr(huggingface, "get_repo_info", AsyncMock(side_effect=info))
+    model = acquire("unsloth/Qwen-GGUF", A, ["Q8_0/Qwen-Q8_0.gguf"])
+    assert model.base_model == "Qwen/Qwen-Base"
+    assert model.preservation["usage"]["base_family"] == "Qwen/Qwen-Base"
+    assert manifest(lib, model)["usage"]["base_family"] == "Qwen/Qwen-Base"
+
+
+# A quant added later is offered the projector the package already holds.
+def test_new_variant_is_offered_the_packages_projector(lib, fake_hf):
+    acquire("unsloth/Qwen-GGUF", A, ["Q8_0/Qwen-Q8_0.gguf", "mmproj-F16.gguf"])
+
+    async def propose():
+        plan = await packages.plan_acquisition("unsloth/Qwen-GGUF", A, folder("BF16"))
+        return packages.prepare_variants(plan, None)[0]
+    proposal = asyncio.run(propose())
+    new_id = proposal["variants"][0]["id"]
+    assert [(s["variant"], s["file"], s["recommended"]) for s in proposal["suggestions"]] == [
+        (new_id, "mmproj-F16.gguf", True)]
+    fake_hf.clear()
+    variant = {**proposal["variants"][0], "required": ["mmproj-F16.gguf"],
+               "relationships": [{"role": "vision-projector", "file": "mmproj-F16.gguf", "basis": "user-selected"}]}
+    model = acquire("unsloth/Qwen-GGUF", A, folder("BF16"), variants=[variant])
+    assert not any("mmproj" in path for path in fake_hf)
+    assert model.package["variants"][-1]["required"] == ["mmproj-F16.gguf"]
+    assert all(v["complete"] for v in portable_catalog.package_status(model)["variants"])
