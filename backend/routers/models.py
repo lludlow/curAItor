@@ -812,6 +812,26 @@ async def set_variant_format_endpoint(model_id: str, variant_id: str, req: Varia
         raise HTTPException(status_code=404, detail=str(e))
 
 
+class VariantProjectorRequest(BaseModel):
+    file: Optional[str] = None  # a package member ID; null detaches
+
+
+@router.put("/{model_id}/variants/{variant_id}/projector")
+async def set_variant_projector_endpoint(model_id: str, variant_id: str, req: VariantProjectorRequest):
+    """Attach a projector already in the package to a variant, or detach it."""
+    from ..services.packages import set_variant_projector
+    try:
+        validate_model_id(model_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid model ID format")
+    try:
+        return catalog_view(await asyncio.to_thread(set_variant_projector, model_id, variant_id, req.file))
+    except PortableError:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
 @router.put("/{model_id}/format")
 async def set_file_format_endpoint(model_id: str, req: VariantFormatRequest):
     """Personal edits to a standalone file's format; each field sent becomes an override."""

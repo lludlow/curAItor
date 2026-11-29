@@ -24,6 +24,24 @@
   const variantStatus = (id) => status.variants.find((v) => v.id === id) || {};
   const sizeOf = (ids) => ids.reduce((total, id) => total + (files[id]?.size || 0), 0);
   const memberLabel = (id) => files[id]?.path || id;
+  const projectors = $derived((view?.package?.files || []).filter((f) => f.role === 'vision-projector'));
+  const projectorOf = (variant) => (variant.relationships || []).find((r) => r.role === 'vision-projector')?.file || '';
+  const unusedProjectors = $derived(projectors.filter((p) => !(view?.package?.variants || []).some((v) =>
+    [...(v.weights || []), ...(v.required || []), ...(v.optional || [])].includes(p.id))));
+
+  async function setProjector(variantId, file) {
+    busy = `projector:${variantId}`;
+    error = '';
+    try {
+      view = await api.setVariantProjector(modelId, variantId, file || null);
+      onUpdated?.();
+    } catch (err) {
+      error = err.message;
+      await load();
+    } finally {
+      busy = '';
+    }
+  }
 
   async function saveFormat(variantId, values) {
     view = await api.setVariantFormat(modelId, variantId, values);
@@ -55,6 +73,9 @@
     </div>
   </div>
   {#if error}<p class="mt-2 text-sm text-red-400" role="alert">{error}</p>{/if}
+  {#if unusedProjectors.length}
+    <p class="mt-2 text-xs text-yellow-300">Not used by any variant: <span class="font-mono">{unusedProjectors.map((p) => p.path).join(', ')}</span>. Choose one under a variant's vision projector to attach it.</p>
+  {/if}
 
   {#each view?.package?.variants || [] as variant (variant.id)}
     {@const state = variantStatus(variant.id)}
@@ -71,9 +92,20 @@
         {/if}
       </div>
       <p class="mt-1 break-all font-mono text-xs text-gray-500">Load: {memberLabel(variant.entrypoint)}{variant.weights.length > 1 ? ` (+${variant.weights.length - 1} more weight file${variant.weights.length > 2 ? 's' : ''})` : ''}</p>
-      {#each variant.relationships || [] as rel}
+      {#each (variant.relationships || []).filter((r) => r.role !== 'vision-projector' || !projectors.length) as rel}
         <p class="mt-1 text-xs text-gray-400">{rel.role}: <span class="font-mono">{memberLabel(rel.file)}</span> <span class="text-gray-600">({rel.basis === 'publisher' ? 'publisher' : 'your choice'})</span></p>
       {/each}
+      {#if projectors.length}
+        {@const current = (variant.relationships || []).find((r) => r.role === 'vision-projector')}
+        <label class="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-400">Vision projector
+          <select class="rounded border border-gray-600 bg-gray-800 px-2 py-1 font-mono text-xs text-gray-200 disabled:opacity-50"
+                  value={projectorOf(variant)} disabled={!!busy} onchange={(e) => setProjector(variant.id, e.target.value)}>
+            <option value="">None (text only)</option>
+            {#each projectors as p (p.id)}<option value={p.id}>{p.path} · {formatSize(p.size || 0)}</option>{/each}
+          </select>
+          {#if current}<span class="text-gray-600">({current.basis === 'publisher' ? 'publisher' : 'your choice'})</span>{/if}
+        </label>
+      {/if}
       {#if state.missing?.length}
         <p class="mt-1 break-all text-xs text-red-400">Missing: {state.missing.join(', ')}</p>
       {/if}

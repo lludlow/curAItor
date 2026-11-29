@@ -62,6 +62,8 @@ export const api = {
   getModel: (id) => request(`/models/${encodeURIComponent(id)}`),
   setVariantFormat: (id, variantId, values) =>
     request(`/models/${encodeURIComponent(id)}/variants/${encodeURIComponent(variantId)}/format`, { method: 'PUT', body: JSON.stringify(values) }),
+  setVariantProjector: (id, variantId, file) =>
+    request(`/models/${encodeURIComponent(id)}/variants/${encodeURIComponent(variantId)}/projector`, { method: 'PUT', body: JSON.stringify({ file }) }),
   setFileFormat: (id, values) =>
     request(`/models/${encodeURIComponent(id)}/format`, { method: 'PUT', body: JSON.stringify(values) }),
   previewCreatePackage: (data) => request('/models/packages/preview', { method: 'POST', body: JSON.stringify(data) }),

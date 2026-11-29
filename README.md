@@ -384,7 +384,9 @@ llm/Qwen3.8-Flash-Next-GGUF/
 - **Vision models:** if a repository publishes projectors (`mmproj-*`) and you select
   weights without one, the picker warns that the download will be text-only and
   offers each projector. A projector added later can be attached to variants already
-  in the package, and new quants are offered the projector the package holds.
+  in the package, and new quants are offered the projector the package holds. In the
+  package view, each variant has a **Vision projector** choice to attach, swap, or
+  detach a projector already in the package; unused projectors are listed.
 - **Adding a quant later** downloads into staging, verifies every file, moves the new
   files into the package, and updates `model.json` last. Already downloaded files are
   never copied, moved, or rewritten.

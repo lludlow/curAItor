@@ -588,3 +588,43 @@ def test_new_variant_is_offered_the_packages_projector(lib, fake_hf):
     assert not any("mmproj" in path for path in fake_hf)
     assert model.package["variants"][-1]["required"] == ["mmproj-F16.gguf"]
     assert all(v["complete"] for v in portable_catalog.package_status(model)["variants"])
+
+
+# A loose projector already in the package can be attached, swapped, and detached in place.
+def test_set_variant_projector_in_place(lib, fake_hf):
+    acquire("unsloth/Qwen-GGUF", A, ["Q8_0/Qwen-Q8_0.gguf"])
+    model = acquire("unsloth/Qwen-GGUF", A, ["mmproj-F16.gguf"])  # added loose, attached to nothing
+    variant_id = model.package["variants"][0]["id"]
+    assert model.package["variants"][0]["relationships"] == []
+    fake_hf.clear()
+
+    attached = packages.set_variant_projector(model.id, variant_id, "mmproj-F16.gguf")
+    variant = attached.package["variants"][0]
+    assert variant["required"] == ["mmproj-F16.gguf"]
+    assert variant["relationships"] == [{"role": "vision-projector", "file": "mmproj-F16.gguf", "basis": "user-selected"}]
+    assert manifest(lib, attached)["variants"][0]["relationships"] == variant["relationships"]
+    assert portable_catalog.package_status(metadata.load_model(model.id))["variants"][0]["complete"]
+
+    detached = packages.set_variant_projector(model.id, variant_id, None)
+    assert detached.package["variants"][0]["required"] == [] and detached.package["variants"][0]["relationships"] == []
+    assert len(detached.package["files"]) == 2 and fake_hf == []  # the file stays; nothing is fetched
+
+    with pytest.raises(portable.PortableError, match="not a vision projector"):
+        packages.set_variant_projector(model.id, variant_id, "Q8_0/Qwen-Q8_0.gguf")
+    with pytest.raises(portable.PortableError, match="not in this package"):
+        packages.set_variant_projector(model.id, variant_id, "mmproj-BF16.gguf")
+    with pytest.raises(ValueError, match="not found"):
+        packages.set_variant_projector(model.id, "nope", "mmproj-F16.gguf")
+
+
+def test_api_sets_variant_projector(lib):
+    from fastapi.testclient import TestClient
+    from backend.app import app
+    client = TestClient(app)
+    model = acquire("unsloth/Qwen-GGUF", A, ["Q8_0/Qwen-Q8_0.gguf", "mmproj-F16.gguf"])
+    variant_id = model.package["variants"][0]["id"]
+    url = f"/api/models/{model.id}/variants/{variant_id}/projector"
+    view = client.put(url, json={"file": "mmproj-F16.gguf"}).json()
+    assert view["package"]["variants"][0]["relationships"][0]["file"] == "mmproj-F16.gguf"
+    assert client.put(url, json={"file": "README.md"}).status_code in (400, 409, 422)
+    assert client.put(url, json={"file": None}).json()["package"]["variants"][0]["relationships"] == []
