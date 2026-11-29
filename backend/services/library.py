@@ -392,6 +392,8 @@ def update_model_metadata(
     # Handle thumbnail separately
     if "thumbnail" in updates:
         model.thumbnail = updates["thumbnail"]
+        if "thumbnail" not in model.overrides:
+            model.overrides.append("thumbnail")  # uploads and deletions are personal
         model.updated_at = now
         return persist_model(model)
 

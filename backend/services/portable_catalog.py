@@ -1021,3 +1021,20 @@ def adopt_model(model_id: str) -> ModelMetadata:
         exported = _export_one(model, _export_plan(model))
         metadata.rebuild_index()
         return exported
+
+
+def unadopt_model(legacy: ModelMetadata) -> None:
+    """Undo ``adopt_model`` after a failed refresh: the model returns to catalog-only.
+
+    Removes only what the adoption published (verified by the sidecar's model ID) and
+    restores the previous catalog record; the catalog's own source assets were never moved.
+    """
+    with metadata.metadata_write_lock:
+        payload = safe_resolve(_lib(), legacy.relative_path)
+        current = read_sidecar(payload)
+        if current.status == "native" and (current.doc or {}).get("id") == legacy.id:
+            sidecar_path(payload).unlink(missing_ok=True)
+            if os.path.lexists(assets_path(payload)):
+                _remove(assets_path(payload))
+        metadata.save_model(legacy)
+        metadata.rebuild_index()
