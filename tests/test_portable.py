@@ -504,3 +504,62 @@ def test_rebuild_never_replaces_foreign_metadata_at_a_tracked_path(lib):
     result = portable_catalog.rebuild_catalog()
     assert result['restored'] == []
     assert json.loads((lib / 'loras/x.safetensors.json').read_text()) == {'someone': 'else'}
+
+
+def test_refresh_on_catalog_only_model_matches_a_download(source, monkeypatch, lib):
+    """Your flow: an old catalog entry, add its Civitai URL, refresh. Nothing else."""
+    from io import BytesIO
+    from PIL import Image
+    from backend.schemas.model import ModelMetadata, ModelSource
+    buffer = BytesIO()
+    Image.new('RGB', (64, 48), 'teal').save(buffer, format='PNG')
+    png = buffer.getvalue()
+    source[0]['name'] = 'Sci-Fi Environments'
+    source[1]['images'] = [{'url': 'https://image.civitai.com/x/preview.png', 'type': 'image', 'meta': {'seed': 1}}]
+    client_type = httpx.AsyncClient
+    respond = lambda request: httpx.Response(200, content=png if request.url.path.endswith('.png') else PAYLOAD)
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kw: client_type(transport=httpx.MockTransport(respond), **kw))
+    monkeypatch.setattr(preservation, 'validate_public_url', lambda url: None)
+
+    put(lib, 'loras/sci-fi-environments.safetensors', PAYLOAD)
+    legacy = ModelMetadata(id='66666666-6666-4666-8666-666666666666', name='sci fi environments',
+                           filename='sci-fi-environments.safetensors', category='loras',
+                           relative_path='loras/sci-fi-environments.safetensors', size=len(PAYLOAD),
+                           base_model='Krea 2', overrides=['base_model'], source=ModelSource(provider='manual'))
+    metadata.save_model(legacy)  # catalog-only, as cataloged before portable metadata
+    metadata.rebuild_index()
+
+    library.update_model_metadata(legacy.id, {'source_url': 'https://civitai.com/models/10?modelVersionId=20'})
+    asyncio.run(preservation.refresh_material(legacy.id))
+
+    model = metadata.load_model(legacy.id)
+    assert model.portable  # no separate export step needed
+    doc = sidecar(lib, 'loras/sci-fi-environments.safetensors')
+    assert doc['files'][0]['file_id'] == 30 and doc['files'][0]['verification']['status'] == 'verified'
+    assert (lib / 'loras/sci-fi-environments.safetensors.assets/source/version.json').is_file()
+    assert all(f['path'].startswith('loras/sci-fi-environments.safetensors.assets/')
+               for f in model.preservation['files'] if f.get('path'))
+    # Filled like a download, without touching personal values.
+    assert model.name == 'Sci-Fi Environments'
+    assert model.base_model == 'Krea 2'
+    assert model.description and 'guidance' in model.description.lower()
+    assert model.source.download_url == DOWNLOAD and model.source.filename == 'model.safetensors'
+    assert model.format == {'file_format': 'safetensors'}
+    assert model.thumbnail and (lib / '.gaitor' / model.thumbnail).is_file()
+    assert (lib / 'loras/sci-fi-environments.safetensors.assets/previews/thumbnail.webp').is_file()
+    assert portable_catalog.current_verification(model) == 'verified'
+
+    # And it survives losing the catalog, which is the point.
+    discard_catalog(lib)
+    rebuilt = metadata.load_model(legacy.id)
+    assert (rebuilt.name, rebuilt.base_model, rebuilt.source.file_id) == ('Sci-Fi Environments', 'Krea 2', 30)
+    assert rebuilt.thumbnail
+
+
+def test_refresh_keeps_a_name_you_chose(source, monkeypatch, lib):
+    serve(monkeypatch)
+    put(lib, 'loras/x.safetensors', PAYLOAD)
+    model = library.catalog_model('loras/x.safetensors', 'My own name', 'loras', preserve_path=True)
+    library.update_model_metadata(model.id, {'source_url': 'https://civitai.com/models/10?modelVersionId=20'})
+    asyncio.run(preservation.refresh_material(model.id))
+    assert metadata.load_model(model.id).name == 'My own name'

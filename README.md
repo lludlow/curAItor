@@ -346,7 +346,10 @@ see [`docs/portable-library-spec.md`](docs/portable-library-spec.md) for the ful
   sidecar changed outside gAItor, edits are refused until you rescan. Renames and
   moves carry the payload, sidecar, and assets together.
 - **Existing catalogs:** models cataloged before portable metadata keep working from
-  `.gaitor/`. **Settings → Export** publishes their sidecars and copies their source
+  `.gaitor/`. **Refresh source material** on one of them is all it takes to make it
+  match a gAItor download: its sidecar and assets are published beside the file, and
+  fields a download would set (thumbnail, source name, blank description, format)
+  are filled without replacing anything you set. **Settings → Export** publishes their sidecars and copies their source
   material beside them (credentials and machine paths are redacted from the copies).
   Weights are not moved and the old catalog is left intact.
 - **Safety:** foreign or malformed JSON at a sidecar path is never overwritten; scans

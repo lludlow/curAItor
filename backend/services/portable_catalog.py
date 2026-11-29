@@ -1004,3 +1004,20 @@ def export_catalog(dry_run: bool = True) -> dict:
         if result["exported"]:
             metadata.rebuild_index()
     return result
+
+
+def adopt_model(model_id: str) -> ModelMetadata:
+    """Export one catalog-only model: publish its sidecar and copy its material beside it.
+
+    Same path as the library-wide export, scoped to one model. Weights never move and
+    the catalog's original source assets are left intact.
+    """
+    with metadata.metadata_write_lock:
+        model = metadata.load_model(model_id)
+        if model is None:
+            raise ValueError("Model not found")
+        if model.portable:
+            return model
+        exported = _export_one(model, _export_plan(model))
+        metadata.rebuild_index()
+        return exported

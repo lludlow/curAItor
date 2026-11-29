@@ -428,6 +428,12 @@ async def refresh_material(model_id: str):
         raise ValueError('Local file does not match the published SHA-256; current verification was cleared '
                          'and the previous source record retained')
 
+    if not model.portable:
+        # Refreshing a catalog-only model adopts it first, so the result matches a
+        # gAItor download: sidecar plus assets beside the file. Conflicts stop here.
+        from .portable_catalog import adopt_model
+        model = await asyncio.to_thread(adopt_model, model_id)
+
     if model.portable:
         stage = transfers_dir() / f'refresh-{uuid.uuid4().hex}'
         capture_root = stage / 'source'
@@ -476,6 +482,7 @@ async def refresh_material(model_id: str):
                 identity = captured['identity']
                 for key in ('model_id', 'version_id', 'file_id', 'published_sha256'):
                     setattr(current.source, key, identity[key])
+            _fill_like_download(current, provider, context, captured)
             record_verification(current, local_hash, current_stat, published=published)
             persist_model(current)
             saved = True
@@ -513,3 +520,62 @@ def _persist_mismatch(model_id: str, relative_path: str, local_hash: str, stat, 
                 rebuild_index()
             raise ValueError(f'Local file does not match the published SHA-256, and the mismatch could not be '
                              f'saved ({exc}); the model is now shown as unverified') from exc
+
+
+def _default_name(filename: str) -> str:
+    """The name scan suggests for a file (extension removed, separators as spaces)."""
+    return re.sub(r'[_-]', ' ', Path(filename).stem)
+
+
+def _fill_like_download(model, provider: str, context: dict, captured: dict) -> None:
+    """Fill what a gAItor download would have recorded, never replacing personal values.
+
+    A field counts as personal when it is in ``overrides`` or holds a non-default value.
+    """
+    from .library import suggest_file_format
+    overrides = set(model.overrides or [])
+    if provider == 'civitai':
+        version, source_model, selected = context['version'], context['model'], context['file']
+        model.source.filename = model.source.filename or selected.get('name')
+        model.source.download_url = model.source.download_url or context.get('download_url')
+        if 'name' not in overrides and source_model.get('name') and model.name == _default_name(model.filename):
+            model.name = source_model['name']
+        if 'base_model' not in overrides and not model.base_model and version.get('baseModel'):
+            model.base_model = version['baseModel']
+    elif provider == 'huggingface':
+        from . import huggingface
+        filename = context['parsed']['filename']
+        model.source.filename = model.source.filename or filename
+        if not model.source.download_url and model.source.repo_id and model.source.commit:
+            model.source.download_url = huggingface.get_download_url(model.source.repo_id, filename, model.source.commit)
+    if 'description' not in overrides and not (model.description or '').strip():
+        from .descriptions import build_description
+        cards = [{'path': item['path'], 'role': 'model-card'} for item in captured['files']
+                 if item.get('kind') == 'description' and item.get('status') == 'captured']
+        if cards:
+            model.description = build_description({'files': cards}, config.LIBRARY_PATH)
+    if model.format is None:
+        model.format = suggest_file_format(model.filename)
+    if not model.thumbnail:
+        _thumbnail_from_previews(model, captured)
+
+
+def _thumbnail_from_previews(model, captured: dict) -> None:
+    """Use the first captured preview image as the card thumbnail, as a download does."""
+    Image.MAX_IMAGE_PIXELS = 25_000_000
+    for item in captured['files']:
+        if item.get('kind') != 'preview' or item.get('status') != 'captured':
+            continue
+        if Path(item['path']).suffix.lower() not in ('.png', '.jpg', '.jpeg', '.webp', '.gif'):
+            continue
+        try:
+            with Image.open(safe_resolve(config.LIBRARY_PATH, item['path'])) as image:
+                image.thumbnail((400, 400), Image.LANCZOS)
+                buffer = BytesIO()
+                image.convert('RGB').save(buffer, format='WEBP', quality=85)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            continue
+        metadata.THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
+        (metadata.THUMBNAILS_DIR / f'{model.id}.webp').write_bytes(buffer.getvalue())
+        model.thumbnail = f'thumbnails/{model.id}.webp'
+        return
