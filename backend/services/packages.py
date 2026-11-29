@@ -143,14 +143,33 @@ def _slug(text: str, used: set[str]) -> str:
     return candidate
 
 
+def _projector_suggestions(variant_id: str, variant_name: str, folder: PurePosixPath, projectors: list[str],
+                           *, existing: bool = False) -> list[dict]:
+    """Projectors beside a variant's weights. When exactly one fits, it is recommended
+    (preselected for confirmation) but still never attached without the user."""
+    fits = [p for p in projectors
+            if PurePosixPath(p).parent in (folder, PurePosixPath(".")) or folder.is_relative_to(PurePosixPath(p).parent)]
+    suggestions = []
+    for projector in fits:
+        suggestion = {"variant": variant_id, "variant_name": variant_name, "file": projector,
+                      "role": "vision-projector", "recommended": len(fits) == 1,
+                      "reason": ("The only projector beside these weights at this commit" if len(fits) == 1
+                                 else "Projector found beside these weights; confirm before attaching")}
+        if existing:
+            suggestion["existing"] = True
+        suggestions.append(suggestion)
+    return suggestions
+
+
 def propose_variants(files: list[dict], *, repo_id: str = "", tags: list[str] | None = None,
-                     taken_ids: set[str] | None = None) -> dict:
+                     taken_ids: set[str] | None = None, package_projectors: list[str] | None = None) -> dict:
     """Group selected files into proposed variants. The user adjusts before download.
 
     ``files`` items carry ``path`` and optional ``size``/``sha256``. Numbered shard
     sets become one variant (entrypoint shard 1); a non-root folder's remaining
     weights become one variant; root weights are one variant each. Projectors are
-    suggested, never attached.
+    suggested, never attached. ``package_projectors`` are projectors already in the
+    target package, offered to new variants without downloading them again.
     """
     roles = {f["path"]: member_role(f["path"]) for f in files}
     weights = sorted(p for p, r in roles.items() if r == "weights")
@@ -187,7 +206,7 @@ def propose_variants(files: list[dict], *, repo_id: str = "", tags: list[str] | 
         else:
             groups.append((folder, sorted(paths), max(paths, key=lambda p: (sizes.get(p, 0), p))))
 
-    projectors = sorted(p for p, r in roles.items() if r == "vision-projector")
+    projectors = sorted({*(p for p, r in roles.items() if r == "vision-projector"), *(package_projectors or [])})
     variants, suggestions = [], []
     for label, paths, entrypoint in groups:
         folder = PurePosixPath(paths[0]).parent
@@ -202,11 +221,7 @@ def propose_variants(files: list[dict], *, repo_id: str = "", tags: list[str] | 
                          "entrypoint": config_path if (is_transformers and config_path) else entrypoint,
                          "weights": paths, "required": required, "optional": [], "relationships": [],
                          "format": suggest_format(paths, tags=tags, runtimes=runtimes)})
-        for projector in projectors:
-            proj_folder = PurePosixPath(projector).parent
-            if proj_folder in (folder, PurePosixPath(".")) or folder.is_relative_to(proj_folder):
-                suggestions.append({"variant": variant_id, "file": projector, "role": "vision-projector",
-                                    "reason": "Projector found beside these weights; confirm before attaching"})
+        suggestions.extend(_projector_suggestions(variant_id, label, folder, projectors))
     members = []
     for item in sorted(files, key=lambda f: f["path"]):
         member = {"id": item["path"], "path": item["path"], "role": roles[item["path"]]}
@@ -255,9 +270,6 @@ async def inspect_repo(url: str) -> dict:
         if len(folder) == 2 and folder[1].strip("/"):
             prefix = folder[1].strip("/") + "/"
             preselected = [f["filename"] for f in files if f["filename"].startswith(prefix)]
-    base_model = card.get("base_model")
-    if isinstance(base_model, list):
-        base_model = base_model[0] if base_model else None
     return {
         "provider": "huggingface", "repo_id": parsed["repo_id"], "commit": info["commit"],
         "requested_revision": parsed["revision"],
@@ -265,7 +277,7 @@ async def inspect_repo(url: str) -> dict:
                    "role": member_role(f["filename"])} for f in files],
         "preselected": preselected,
         "suggested_name": parsed["repo_id"].split("/", 1)[1],
-        "base_model": base_model if isinstance(base_model, str) else None,
+        "base_model": _card_base_model(card),
         "tags": info.get("tags") or [],
         "pipeline_tag": raw.get("pipeline_tag"),
         "existing": [_existing_summary(m) for m in find_repo_packages(parsed["repo_id"])],
@@ -371,20 +383,69 @@ async def plan_acquisition(repo_id: str, commit: str, paths: list[str], *, separ
             "separate_revision": separate_revision, "listing": set(listing)}
 
 
-def prepare_variants(plan: dict, variants: list[dict] | None, tags: list[str] | None = None) -> tuple[dict, list[dict]]:
+def _existing_projector_suggestions(target: ModelMetadata, selected: list[str]) -> list[dict]:
+    """Selected projectors that could serve variants already in the package."""
+    projectors = sorted(p for p in selected if member_role(p) == "vision-projector")
+    suggestions = []
+    for variant in (target.package or {}).get("variants") or []:
+        if any(r.get("role") == "vision-projector" for r in variant.get("relationships") or []):
+            continue
+        weights = variant.get("weights") or []
+        if not weights:
+            continue
+        folder = PurePosixPath(weights[0]).parent
+        suggestions.extend(_projector_suggestions(variant["id"], variant.get("name") or variant["id"], folder,
+                                                  projectors, existing=True))
+    return suggestions
+
+
+def _validate_attachments(attachments: list[dict], target: ModelMetadata | None, available: set[str]) -> None:
+    """Projector links onto variants already in the package, confirmed by the user."""
+    if not attachments:
+        return
+    if target is None:
+        raise PortableError("Projectors can only be attached to variants of an existing package")
+    existing = {v["id"] for v in (target.package or {}).get("variants") or []}
+    for item in attachments:
+        if item.get("variant") not in existing:
+            raise PortableError(f"Variant {item.get('variant')!r} is not in {target.name}")
+        if item.get("file") not in available:
+            raise PortableError(f"{item.get('file')!r} is neither selected nor already in the package")
+        if member_role(item["file"]) != "vision-projector":
+            raise PortableError(f"{item['file']} is not a vision projector")
+
+
+def _apply_attachments(package: dict, attachments: list[dict]) -> None:
+    for item in attachments:
+        variant = next(v for v in package["variants"] if v["id"] == item["variant"])
+        listed = {*variant.get("weights", []), *variant.get("required", []), *variant.get("optional", [])}
+        if item["file"] not in listed:
+            variant["required"] = [*variant.get("required", []), item["file"]]
+        relationships = variant.setdefault("relationships", [])
+        if not any(r.get("file") == item["file"] for r in relationships):
+            relationships.append({"role": "vision-projector", "file": item["file"], "basis": "user-selected"})
+
+
+def prepare_variants(plan: dict, variants: list[dict] | None, tags: list[str] | None = None,
+                     attachments: list[dict] | None = None) -> tuple[dict, list[dict]]:
     """Proposal plus validated variants for a plan; fails fast before downloading."""
     target: ModelMetadata | None = plan["target"]
     existing_files = (target.package or {}).get("files", []) if target else []
     taken_variants = {v["id"] for v in (target.package or {}).get("variants", [])} if target else set()
+    package_projectors = [f["id"] for f in existing_files if f.get("role") == "vision-projector"]
     proposal = propose_variants([{"path": p, **plan["files"][p]} for p in plan["files"]], repo_id=plan["repo_id"],
-                                tags=tags, taken_ids=taken_variants)
+                                tags=tags, taken_ids=taken_variants, package_projectors=package_projectors)
+    if target is not None:
+        proposal["suggestions"].extend(_existing_projector_suggestions(target, list(plan["files"])))
     chosen = copy.deepcopy(variants) if variants is not None else proposal["variants"]
     if target is None and not chosen:
         raise PortableError("A new package needs at least one variant with weight files; "
                             "select the model weights as well as any supporting files")
     parts = {m["path"]: (m["part"], m["parts"]) for m in proposal["members"] if "part" in m}
     parts.update({f["path"]: (f["part"], f["parts"]) for f in existing_files if "part" in f})
-    _validate_variants(chosen, set(plan["files"]) | {f["id"] for f in existing_files}, taken_variants, parts)
+    available = set(plan["files"]) | {f["id"] for f in existing_files}
+    _validate_variants(chosen, available, taken_variants, parts)
+    _validate_attachments(attachments or [], target, available)
     return proposal, chosen
 
 
@@ -428,6 +489,14 @@ def _check_shard_indexes(root: Path, members: dict[str, dict], package_paths: se
                 raise PortableError(f"Shard index {path} needs {relative}, which was not selected")
 
 
+def _card_base_model(card: dict) -> str | None:
+    """A model card's base_model, which Hugging Face allows as a string or a list."""
+    value = card.get("base_model")
+    if isinstance(value, list):
+        value = value[0] if value else None
+    return value if isinstance(value, str) and value else None
+
+
 async def _capture_card(repo_id: str, commit: str, listing_paths: set[str], selected: set[str],
                         stage_assets: Path, final_assets_rel: str, info: dict) -> dict:
     """Preserve the model card, license, and repository response as package assets."""
@@ -459,7 +528,7 @@ async def _capture_card(repo_id: str, commit: str, listing_paths: set[str], sele
     permissions = {k: card[k] for k in ("license", "license_name", "license_link") if card.get(k)}
     return {"provider": "huggingface", "captured_at": to_iso(get_now()),
             "identity": {"repo_id": repo_id, "commit": commit}, "permissions": permissions,
-            "usage": {"base_family": card.get("base_model") if isinstance(card.get("base_model"), str) else None},
+            "usage": {"base_family": _card_base_model(card)},
             "verification": {}, "files": files}
 
 
@@ -509,7 +578,8 @@ def _apply_formats(variants: list[dict], stage_root: Path, members: dict[str, di
 
 async def acquire(plan: dict, *, variants: list[dict] | None, category: str, name: str | None = None,
                   description: str | None = None, tags: list[str] | None = None,
-                  base_model: str | None = None, progress_callback: Optional[Callable] = None) -> ModelMetadata:
+                  base_model: str | None = None, progress_callback: Optional[Callable] = None,
+                  attachments: list[dict] | None = None) -> ModelMetadata:
     """Download, verify, and publish a planned selection as a new package or an addition."""
     repo_id, commit, selected = plan["repo_id"], plan["commit"], plan["files"]
     target: ModelMetadata | None = plan["target"]
@@ -521,7 +591,8 @@ async def acquire(plan: dict, *, variants: list[dict] | None, category: str, nam
     runtimes = runtime_claims(repo_id, repo_tags)
     source_key = _source_key(repo_id, commit)
     to_download = [p for p in selected if p not in reuse]
-    proposal, chosen = prepare_variants(plan, variants, repo_tags)
+    attachments = copy.deepcopy(attachments or [])
+    proposal, chosen = prepare_variants(plan, variants, repo_tags, attachments)
 
     stage = transfers_dir() / f"package-{uuid.uuid4().hex}"
     stage_root = stage / "pkg"
@@ -568,7 +639,8 @@ async def acquire(plan: dict, *, variants: list[dict] | None, category: str, nam
             return await _publish_new(repo_id, commit, info, plan["listing"], selected, stage_root, new_members, chosen,
                                       source_key, source_entry, category, name, description, tags, base_model,
                                       plan["separate_revision"])
-        return _publish_addition(target, stage_root, new_members, chosen, source_key, source_entry, selected, commit)
+        return _publish_addition(target, stage_root, new_members, chosen, source_key, source_entry, selected, commit,
+                                 attachments)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
 
@@ -580,10 +652,7 @@ async def _publish_new(repo_id, commit, info, listing, selected, stage_root, mem
     relative = _rel(directory)
     preservation = await _capture_card(repo_id, commit, listing, set(selected), stage_root / PACKAGE_ASSETS,
                                        f"{relative}/{PACKAGE_ASSETS}", info)
-    card = (info.get("raw") or {}).get("cardData") or {}
-    card_base = card.get("base_model")
-    if isinstance(card_base, list):
-        card_base = card_base[0] if card_base else None
+    card_base = _card_base_model((info.get("raw") or {}).get("cardData") or {})
     if description is None:
         cards = [{"path": f"{PACKAGE_ASSETS}/source/{Path(item['path']).name}", "role": "model-card"}
                  for item in preservation["files"] if item["kind"] == "description" and item["status"] == "captured"]
@@ -595,7 +664,7 @@ async def _publish_new(repo_id, commit, info, listing, selected, stage_root, mem
         source=ModelSource(provider="huggingface", repo_id=repo_id, commit=commit,
                            url=source_entry["url"], downloaded_at=now),
         description=description or "", tags=list(tags or []),
-        base_model=base_model or (card_base if isinstance(card_base, str) else None),
+        base_model=base_model or card_base,
         preservation=preservation,
         package={"sources": {source_key: source_entry}, "files": list(members.values()), "variants": variants,
                  "current": {m["id"]: m["verification"]["status"] for m in members.values()}},
@@ -620,7 +689,8 @@ async def _publish_new(repo_id, commit, info, listing, selected, stage_root, mem
 
 
 def _publish_addition(target: ModelMetadata, stage_root: Path, members: dict[str, dict], variants: list[dict],
-                      source_key: str, source_entry: dict, selected: dict, commit: str) -> ModelMetadata:
+                      source_key: str, source_entry: dict, selected: dict, commit: str,
+                      attachments: list[dict] | None = None) -> ModelMetadata:
     """Move verified new members into place, then publish the manifest last."""
     with metadata.metadata_write_lock:
         current = metadata.load_model(target.id)
@@ -647,6 +717,8 @@ def _publish_addition(target: ModelMetadata, stage_root: Path, members: dict[str
             package.setdefault("sources", {})[source_key] = source_entry
             package["files"] = [*package.get("files", []), *members.values()]
             package["variants"] = [*package.get("variants", []), *variants]
+            _validate_attachments(attachments or [], current, {f["id"] for f in package["files"]})
+            _apply_attachments(package, attachments or [])
             package["current"] = {**package.get("current", {}),
                                   **{m["id"]: m["verification"]["status"] for m in members.values()}}
             current.package = package
