@@ -837,6 +837,33 @@ def set_variant_format(model_id: str, variant_id: str, values: dict) -> ModelMet
         return persist_model(model)
 
 
+def set_variant_projector(model_id: str, variant_id: str, file_id: str | None) -> ModelMetadata:
+    """Attach a projector already in the package to a variant, replacing any previous
+    one, or detach it with ``None``. The link is the user's choice (``user-selected``)."""
+    with metadata.metadata_write_lock:
+        model = metadata.load_model(model_id)
+        if model is None or model.kind != "package":
+            raise ValueError("Package not found")
+        package = copy.deepcopy(model.package or {})
+        variant = next((v for v in package.get("variants") or [] if v["id"] == variant_id), None)
+        if variant is None:
+            raise ValueError(f"Variant {variant_id} not found")
+        if file_id is not None:
+            member = next((f for f in package.get("files") or [] if f["id"] == file_id), None)
+            if member is None:
+                raise PortableError(f"{file_id} is not in this package")
+            if member.get("role") != "vision-projector":
+                raise PortableError(f"{member['path']} is not a vision projector")
+        previous = [r["file"] for r in variant.get("relationships") or [] if r.get("role") == "vision-projector"]
+        variant["relationships"] = [r for r in variant.get("relationships") or [] if r.get("role") != "vision-projector"]
+        variant["required"] = [m for m in variant.get("required") or [] if m not in previous]
+        if file_id is not None:
+            _apply_attachments(package, [{"variant": variant_id, "file": file_id}])
+        model.package = package
+        model.updated_at = to_iso(get_now())
+        return persist_model(model)
+
+
 # --- Create package from existing files ---------------------------------------------
 
 def _member_source(model: ModelMetadata) -> tuple[str | None, dict | None]:
