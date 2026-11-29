@@ -20,7 +20,10 @@ async function request(path, options = {}) {
     } else if (Array.isArray(error.detail)) {
       message = error.detail.map(e => e.msg || e.message || JSON.stringify(e)).join('; ');
     }
-    throw new Error(message);
+    const failure = new Error(message);
+    failure.status = response.status;
+    failure.body = error;
+    throw failure;
   }
   return response.json();
 }
@@ -38,6 +41,8 @@ export const api = {
   initializeLibrary: (name = 'Model Library') =>
     request('/library/initialize', { method: 'POST', body: JSON.stringify({ name }) }),
   scanLibrary: () => request('/library/scan', { method: 'POST' }),
+  rebuildFromSidecars: (dryRun = true) => request('/library/rebuild', { method: 'POST', body: JSON.stringify({ dry_run: dryRun }) }),
+  exportPortable: (dryRun = true) => request('/library/export-portable', { method: 'POST', body: JSON.stringify({ dry_run: dryRun }) }),
   getCategories: () => request('/library/categories'),
   createCategory: (data) =>
     request('/library/categories', { method: 'POST', body: JSON.stringify(data) }),
@@ -55,6 +60,15 @@ export const api = {
   getModelStats: () => request('/models/stats'),
   getModelHostCounts: () => request('/models/host-counts'),
   getModel: (id) => request(`/models/${encodeURIComponent(id)}`),
+  setVariantFormat: (id, variantId, values) =>
+    request(`/models/${encodeURIComponent(id)}/variants/${encodeURIComponent(variantId)}/format`, { method: 'PUT', body: JSON.stringify(values) }),
+  setFileFormat: (id, values) =>
+    request(`/models/${encodeURIComponent(id)}/format`, { method: 'PUT', body: JSON.stringify(values) }),
+  previewCreatePackage: (data) => request('/models/packages/preview', { method: 'POST', body: JSON.stringify(data) }),
+  createPackage: (data) => request('/models/packages', { method: 'POST', body: JSON.stringify(data) }),
+  inspectHf: (url) => request('/retrieve/hf/inspect', { method: 'POST', body: JSON.stringify({ url }) }),
+  proposeHfPackage: (data) => request('/retrieve/hf/propose', { method: 'POST', body: JSON.stringify(data) }),
+  downloadHfPackage: (data) => request('/retrieve/hf/package', { method: 'POST', body: JSON.stringify(data) }),
   catalogModel: (data) =>
     request('/models/catalog', { method: 'POST', body: JSON.stringify(data) }),
   bulkCatalog: (models) =>

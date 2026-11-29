@@ -78,6 +78,13 @@ def validate_sync_readiness(
                 "error": "Model not found in library",
             })
             continue
+        if model.kind == "package":
+            results.append({
+                "model_id": model_id, "name": model.name,
+                "status": "error", "error_code": "unsupported",
+                "error": "Packages cannot be synced to hosts yet",
+            })
+            continue
 
         src_path = safe_resolve(config.LIBRARY_PATH, model.relative_path)
         if not src_path.exists():
@@ -539,6 +546,8 @@ def sync_model_to_host(
     Cleans up any existing copy at a different path first to mirror the library structure."""
     validate_host_id(host_id)
     model = load_model(model_id)
+    if model is not None and model.kind == "package":
+        raise ValueError("Packages cannot be synced to hosts yet; package host sync is a later increment")
     if not model:
         raise ValueError(f"Model not found: {model_id}")
 

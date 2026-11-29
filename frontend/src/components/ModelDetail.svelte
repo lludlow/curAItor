@@ -1,5 +1,8 @@
 <script>
   import PreservedMaterial from './PreservedMaterial.svelte';
+  import PackageContents from './PackageContents.svelte';
+  import FormatEditor from './FormatEditor.svelte';
+  import CreatePackage from './CreatePackage.svelte';
   import ModelDescription from './ModelDescription.svelte';
   import { api } from '../lib/api.js';
   import { isSafeUrl, formatHostName } from '../lib/utils.js';
@@ -96,6 +99,8 @@
 
   // Model grouping
   let groupMembers = $state([]);
+  let creatingPackage = $state(false);
+  const isPackage = $derived(model.kind === 'package');
   let groupId = $state(null);
   let loadingGroup = $state(false);
   let showGroupPicker = $state(false);
@@ -377,6 +382,7 @@
           <p class="text-xs text-gray-600 mt-0.5">How this model appears in the UI</p>
         </div>
 
+        {#if !isPackage}
         <div>
           <label class="block text-sm text-gray-400 mb-1">Filename</label>
           <div class="flex items-center gap-0">
@@ -385,6 +391,7 @@
           </div>
           <p class="text-xs text-gray-600 mt-0.5">Physical file name on disk</p>
         </div>
+        {/if}
 
         <div>
           <label class="block text-sm text-gray-400 mb-1">Category</label>
@@ -507,9 +514,18 @@
           </div>
           <div>
             <span class="text-xs text-gray-500 uppercase tracking-wider">Format</span>
-            <p class="text-gray-300 text-sm mt-0.5 font-mono">{model.filename?.split('.').pop() || '-'}</p>
+            <p class="text-gray-300 text-sm mt-0.5 font-mono">{isPackage ? 'package' : model.filename?.split('.').pop() || '-'}</p>
           </div>
         </div>
+        {#if isPackage}
+          {#key model.id}<PackageContents modelId={model.id} onUpdated={onUpdated} />{/key}
+        {:else}
+          <div class="mb-4">
+            <span class="text-xs text-gray-500 uppercase tracking-wider">Model format</span>
+            <FormatEditor format={model.format} overrides={model.overrides || []}
+                          onSave={hostContext ? null : async (values) => { await api.setFileFormat(model.id, values); onUpdated(); }} />
+          </div>
+        {/if}
         {#if model.source?.commit}
           <div class="mb-4">
             <h4 class="text-xs uppercase tracking-wider text-gray-500">Source revision</h4>
@@ -628,7 +644,9 @@
                 <button class="text-xs text-gray-600 hover:text-gray-400" onclick={loadHostStatuses}>Refresh</button>
               {/if}
             </div>
-            {#if loadingHosts}
+            {#if isPackage}
+              <p class="text-xs text-gray-600 italic">Syncing packages to hosts is not available yet.</p>
+            {:else if loadingHosts}
               <p class="text-xs text-gray-500">Loading...</p>
             {:else if hostStatuses.length === 0}
               <p class="text-xs text-gray-600 italic">No hosts configured</p>
@@ -712,7 +730,16 @@
             </div>
             {#if groupId && !hostContext}
               <button class="text-xs text-red-400 hover:text-red-300" onclick={removeFromGroup}>Leave group</button>
+              {#if !hostContext && !isPackage && !creatingPackage}
+                <button class="ml-3 text-xs text-gray-400 hover:text-gray-200" onclick={() => creatingPackage = true}>Create package from this group…</button>
+              {/if}
             {/if}
+          {/if}
+          {#if creatingPackage}
+            <CreatePackage modelIds={[model.id, ...groupMembers.map((m) => m.id)]} defaultName={model.name}
+                           category={model.category} {categories}
+                           onCreated={(created) => { creatingPackage = false; onUpdated(); onSelectModel?.(created.id); }}
+                           onCancel={() => creatingPackage = false} />
           {/if}
           {#if showGroupPicker && !hostContext}
             <div class="mt-2 bg-gray-900 border border-gray-700 rounded-lg p-3">
@@ -759,11 +786,13 @@
             >Remove</button>
           {:else}
             <button class="px-3 py-1.5 text-sm rounded bg-gray-700 hover:bg-gray-600 text-gray-200" onclick={startEditing}>Edit</button>
+            {#if !isPackage}
             <a
               href={api.getDownloadUrl(model.id)}
               download
               class="px-3 py-1.5 text-sm rounded bg-gray-700 hover:bg-gray-600 text-gray-200 inline-block"
             >Download</a>
+            {/if}
             <button
               class="px-3 py-1.5 text-sm rounded bg-red-900/50 hover:bg-red-800 text-red-300 ml-auto"
               onclick={() => onDelete(model)}

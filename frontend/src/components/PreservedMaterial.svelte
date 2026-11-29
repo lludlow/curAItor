@@ -56,6 +56,7 @@
         <p class="break-all">{material.identity.repo_id || material.identity.repo} · {material.identity.commit}</p>
       {/if}
       <p>{material.verification?.status === 'matched-upstream' ? 'Model bytes matched the published SHA-256 at capture time.' : material.verification?.status === 'recorded-at-import' ? 'Verification was recorded during the original import.' : material.verification?.status === 'not-verified' ? 'Weight verification has not been performed for this capture.' : 'A local hash is recorded; no published SHA-256 was available.'}</p>
+      {#if material.current_verification}<p class={material.current_verification === 'verified' ? 'text-green-400' : material.current_verification === 'mismatch' ? 'text-red-400' : 'text-yellow-400'}>{material.current_verification === 'verified' ? 'Current local bytes match the published SHA-256.' : material.current_verification === 'mismatch' ? 'Current local bytes do not match the published SHA-256.' : material.current_verification === 'no-published-hash' ? 'Current local bytes are hashed; no published SHA-256 is available to compare.' : 'Current local bytes are unverified. Rehash to check them against recorded evidence.'}</p>{/if}
       {#if expectedHash}<p class="break-all font-mono text-xs text-gray-400">Published SHA-256: {expectedHash}</p>{/if}
       {#if material.usage?.base_family}<p><strong>Base family:</strong> {material.usage.base_family}</p>{/if}
       {#if activation}

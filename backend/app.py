@@ -131,6 +131,15 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 app.add_middleware(SecurityHeadersMiddleware)
 
 # Include API routers
+from .services.portable import PortableError
+
+
+@app.exception_handler(PortableError)
+async def portable_error_handler(request, exc: PortableError):
+    """Portable-metadata conflicts, stale revisions, and read-only libraries."""
+    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+
 app.include_router(settings.router, prefix="/api/settings", tags=["settings"])
 app.include_router(library.router, prefix="/api/library", tags=["library"])
 app.include_router(models.router, prefix="/api/models", tags=["models"])

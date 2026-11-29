@@ -2,6 +2,7 @@
 Model CRUD API endpoints.
 """
 import asyncio
+import os
 import re
 import shutil
 import logging
@@ -38,6 +39,9 @@ from ..services.metadata import (
     rebuild_index,
 )
 from ..services.sync import get_model_host_status, get_model_host_counts
+from ..services.portable import PortableError
+from ..services.portable_catalog import bundle_for, catalog_view, persist_model, relocate_bundle
+from ..services.metadata import metadata_write_lock
 from ..utils import validate_model_id, safe_resolve, to_iso, get_now
 
 router = APIRouter()
@@ -69,6 +73,7 @@ class UpdateModelRequest(BaseModel):
     tags: Optional[list[str]] = None
     source_url: Optional[str] = None
     base_model: Optional[str] = None
+    notes: Optional[str] = None
     filename: Optional[str] = None  # Rename the physical file
     subfolder: Optional[str] = None  # Move within category (empty string = category root)
 
@@ -151,7 +156,7 @@ async def get_model(model_id: str):
     model = load_model(model_id)
     if not model:
         raise HTTPException(status_code=404, detail="Model not found")
-    return model.model_dump()
+    return catalog_view(model)
 
 
 @router.get("/{model_id}/hosts")
@@ -228,7 +233,7 @@ async def set_model_group(model_id: str, req: GroupRequest):
         if m.group_id != group_id:
             m.group_id = group_id
             m.updated_at = now
-            save_model(m)
+            persist_model(m, rebuild=False)
 
     rebuild_index()
     return {"group_id": group_id, "model_ids": all_ids}
@@ -252,17 +257,44 @@ async def remove_from_group(model_id: str):
 
     model.group_id = None
     model.updated_at = now
-    save_model(model)
+    persist_model(model, rebuild=False)
 
     # Check remaining members — dissolve if only one left
     remaining = [m for m in load_all_models() if m.group_id == old_group_id]
     if len(remaining) == 1:
         remaining[0].group_id = None
         remaining[0].updated_at = now
-        save_model(remaining[0])
+        persist_model(remaining[0], rebuild=False)
 
     rebuild_index()
     return {"removed": True}
+
+
+class CreatePackageRequest(BaseModel):
+    model_ids: list[str]
+    name: str
+    category: str = "llm"
+    subfolder: str = ""
+    variants: Optional[list[dict]] = None
+    description: str = ""
+
+
+@router.post("/packages/preview")
+async def preview_create_package(req: CreatePackageRequest):
+    """Show the exact moves and proposed variants for an explicit Create package action."""
+    from ..services.packages import plan_create_package
+    plan = await asyncio.to_thread(plan_create_package, req.model_ids, req.name, req.category, req.subfolder)
+    plan.pop("_models", None)
+    return plan
+
+
+@router.post("/packages")
+async def create_package_endpoint(req: CreatePackageRequest):
+    """Perform only the previewed moves and publish one package authority."""
+    from ..services.packages import create_package
+    result = await asyncio.to_thread(create_package, req.model_ids, req.name, req.category, req.subfolder,
+                                     req.variants, req.description)
+    return {"model": catalog_view(result["model"]), "warnings": result["warnings"]}
 
 
 @router.post("/catalog")
@@ -338,9 +370,11 @@ async def upload_model_endpoint(
             subfolder=subfolder.strip() if subfolder.strip() else None,
             base_model=base_model.strip() if base_model.strip() else None,
         )
-        if background_tasks:
+        if background_tasks and not model.hash:
             background_tasks.add_task(compute_hash, model.id)
         return model.model_dump()
+    except PortableError:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -432,7 +466,9 @@ async def update_model_endpoint(model_id: str, req: UpdateModelRequest):
             raise HTTPException(status_code=400, detail="Invalid subfolder name")
     try:
         model = update_model_metadata(model_id, updates)
-        return model.model_dump()
+        return catalog_view(model)
+    except PortableError:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -447,6 +483,8 @@ async def rename_model_endpoint(model_id: str, req: RenameRequest):
     try:
         model = rename_model(model_id, req.new_name, req.rename_file)
         return model.model_dump()
+    except PortableError:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except OSError as e:
@@ -473,7 +511,7 @@ async def move_model_endpoint(model_id: str, req: MoveRequest):
         raise HTTPException(status_code=400, detail="Invalid subfolder name")
 
     old_path = safe_resolve(config.LIBRARY_PATH, model.relative_path)
-    if not old_path.is_file():
+    if not (old_path.is_dir() if model.kind == "package" else old_path.is_file()):
         raise HTTPException(status_code=404, detail="Model file not found on disk")
 
     if subfolder:
@@ -484,15 +522,18 @@ async def move_model_endpoint(model_id: str, req: MoveRequest):
     new_dir.mkdir(parents=True, exist_ok=True)
     new_path = new_dir / model.filename
 
-    if new_path.exists() and new_path != old_path:
+    if os.path.lexists(new_path) and new_path != old_path:
         raise HTTPException(status_code=409, detail="A file with that name already exists in the target folder")
 
     if old_path != new_path:
-        shutil.move(str(old_path), str(new_path))
-        model.relative_path = str(new_path.relative_to(config.LIBRARY_PATH))
-        model.updated_at = to_iso(get_now())
-        save_model(model)
-        rebuild_index()
+        with metadata_write_lock:
+            model.updated_at = to_iso(get_now())
+            if model.portable:
+                relocate_bundle(model, new_path)
+            else:
+                shutil.move(str(old_path), str(new_path))
+                model.relative_path = str(new_path.relative_to(config.LIBRARY_PATH))
+            persist_model(model)
         cleanup_empty_parents(old_path, config.LIBRARY_PATH)
 
     return model.model_dump()
@@ -530,7 +571,21 @@ async def compute_hash_endpoint(model_id: str):
     if not model:
         raise HTTPException(status_code=404, detail="Model not found")
 
-    hash_value = await asyncio.to_thread(compute_hash, model_id)
+    if model.kind == "package":
+        from ..services.packages import hash_package
+        try:
+            statuses = await asyncio.to_thread(hash_package, model_id)
+        except PortableError:
+            raise
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        return {"model_id": model_id, "members": statuses}
+    try:
+        hash_value = await asyncio.to_thread(compute_hash, model_id)
+    except PortableError:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     if not hash_value:
         raise HTTPException(status_code=500, detail="Hash computation failed")
     return {"model_id": model_id, "hash": {"sha256": hash_value}}
@@ -548,6 +603,8 @@ async def download_model(model_id: str):
     if not model:
         raise HTTPException(status_code=404, detail="Model not found")
 
+    if model.kind == "package":
+        raise HTTPException(status_code=409, detail="A package is a folder of files and cannot be downloaded as one file")
     try:
         filepath = safe_resolve(config.LIBRARY_PATH, model.relative_path)
     except ValueError:
@@ -688,7 +745,15 @@ async def refresh_preserved_material(model_id: str):
     from ..services.preservation import refresh_material
     try:
         validate_model_id(model_id)
+        model = load_model(model_id)
+        if model is not None and model.kind == "package":
+            from ..services.packages import refresh_package
+            from ..services.preservation import preservation_view
+            members = await refresh_package(model_id)
+            return {"preservation": preservation_view(load_model(model_id)), "members": members}
         return {"preservation": await refresh_material(model_id)}
+    except PortableError:
+        raise
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception:
@@ -706,11 +771,70 @@ async def download_supporting_file(model_id: str, file_path: str):
                      if item.get('status') == 'captured' and item.get('path') == file_path), None)
         if not item:
             raise HTTPException(status_code=404, detail="File is not listed in this model's source capture")
-        base = safe_resolve(config.LIBRARY_PATH, str(Path(config.METADATA_DIR_NAME) / 'supporting' / model_id))
+        legacy = safe_resolve(config.LIBRARY_PATH, str(Path(config.METADATA_DIR_NAME) / 'supporting' / model_id))
+        assets = bundle_for(model).assets
         path = safe_resolve(config.LIBRARY_PATH, file_path)
-        if not path.is_relative_to(base) or not path.is_file():
+        allowed = path.is_relative_to(legacy) or (model.portable and not assets.is_symlink()
+                                                  and path.is_relative_to(assets.resolve()))
+        if not allowed or not path.is_file():
             raise HTTPException(status_code=404, detail="Supporting file not found")
         return FileResponse(str(path), filename=path.name, media_type='application/octet-stream',
                             headers={'X-Content-Type-Options': 'nosniff'})
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid supporting file path")
+
+
+class VariantFormatRequest(BaseModel):
+    model_format: Optional[str] = None
+    file_format: Optional[str] = None
+    quantization_method: Optional[str] = None
+    precision: Optional[str] = None
+    compatible_runtimes: Optional[list[dict]] = None
+
+
+@router.put("/{model_id}/variants/{variant_id}/format")
+async def set_variant_format_endpoint(model_id: str, variant_id: str, req: VariantFormatRequest):
+    """Personal edits to a package variant's format; each field sent becomes an override."""
+    from ..services.packages import set_variant_format
+    try:
+        validate_model_id(model_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid model ID format")
+    values = req.model_dump(exclude_unset=True)
+    for runtime in values.get("compatible_runtimes") or []:
+        if runtime.get("basis") not in ("publisher", "user-verified") or not runtime.get("runtime"):
+            raise HTTPException(status_code=422, detail="Runtimes need a name and a basis of publisher or user-verified")
+    try:
+        return catalog_view(await asyncio.to_thread(set_variant_format, model_id, variant_id, values))
+    except PortableError:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.put("/{model_id}/format")
+async def set_file_format_endpoint(model_id: str, req: VariantFormatRequest):
+    """Personal edits to a standalone file's format; each field sent becomes an override."""
+    try:
+        validate_model_id(model_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid model ID format")
+    values = req.model_dump(exclude_unset=True)
+    with metadata_write_lock:
+        model = load_model(model_id)
+        if model is None:
+            raise HTTPException(status_code=404, detail="Model not found")
+        if model.kind == "package":
+            raise HTTPException(status_code=409, detail="Package formats are set per variant")
+        fmt = dict(model.format or {})
+        for key, value in values.items():
+            if value in (None, "", []):
+                fmt.pop(key, None)
+            else:
+                fmt[key] = value
+            if f"format.{key}" not in model.overrides:
+                model.overrides.append(f"format.{key}")
+        model.format = fmt or None
+        model.updated_at = to_iso(get_now())
+        persist_model(model)
+    return catalog_view(model)

@@ -34,3 +34,13 @@ export function formatHostName(id) {
     .replace(/_/g, ' ')
     .replace(/(^|[ -])\w/g, c => c.toUpperCase());
 }
+
+
+/** File type for badges and filters: a package reports its variants' file format. */
+export function modelFileType(model) {
+  if (model?.kind === 'package') {
+    const formats = new Set((model.package?.variants || []).map((v) => v.format?.file_format).filter(Boolean));
+    return formats.size === 1 ? [...formats][0] : 'package';
+  }
+  return (model?.filename || '').split('.').pop()?.toLowerCase() || '';
+}

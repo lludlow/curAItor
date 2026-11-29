@@ -18,7 +18,10 @@ local library inventories, private paths, model payloads, or environment files.
 
 
 Canonical managed layout: weights live at `<category>/<filename>` beneath the
-mounted library root; preserved source material lives in `.gaitor/supporting/`.
+mounted library root. Durable model metadata lives beside each payload in
+`<filename>.json` with supporting material in `<filename>.assets/`
+(see `docs/portable-library-spec.md`); `.gaitor/` is a rebuildable catalog cache.
+Catalog-only models keep `.gaitor/supporting/` until explicitly exported.
 Use `python -m backend.migrate_layout` for approved offline normalization of old
 imported packages. Generate a plan first, stop the application, preserve catalog
 backups and journals, and verify all bytes. Never auto-migrate on startup. Original

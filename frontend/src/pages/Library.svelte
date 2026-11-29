@@ -1,7 +1,7 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
   import { api } from '../lib/api.js';
-  import { formatSize } from '../lib/utils.js';
+  import { formatSize, modelFileType } from '../lib/utils.js';
   import ModelCard from '../components/ModelCard.svelte';
   import ModelDetail from '../components/ModelDetail.svelte';
   import ScanResults from '../components/ScanResults.svelte';
@@ -52,7 +52,7 @@
   let availableExtensions = $derived.by(() => {
     const exts = {};
     for (const m of modelList) {
-      const ext = (m.filename || '').split('.').pop()?.toLowerCase() || '';
+      const ext = modelFileType(m);
       if (ext) exts[ext] = (exts[ext] || 0) + 1;
     }
     return Object.entries(exts).sort((a, b) => b[1] - a[1]);
@@ -333,7 +333,7 @@
     // Extension filter
     if (filterExtensions.size > 0) {
       result = result.filter(m => {
-        const ext = (m.filename || '').split('.').pop()?.toLowerCase() || '';
+        const ext = modelFileType(m);
         return filterExtensions.has(ext);
       });
     }
@@ -723,6 +723,7 @@
     {:else if scanResults && scanResults.count === 0}
       <div class="bg-gray-800 border border-gray-700 rounded-md px-4 py-3 mb-4 text-gray-400 text-sm">
         No untracked models found. All files are already cataloged.
+        {#if scanResults.issues?.length}<span class="text-yellow-400">{scanResults.issues.length} metadata issue{scanResults.issues.length !== 1 ? 's' : ''}: {scanResults.issues.map((issue) => `${issue.path}: ${issue.message}`).join(' · ')}</span>{/if}
         <button class="ml-2 underline text-gray-500" onclick={() => scanResults = null}>dismiss</button>
       </div>
     {/if}

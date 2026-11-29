@@ -83,10 +83,15 @@ def test_download_pins_and_rejects_corrupt_bytes(env, monkeypatch, bad_hash):
         assert metadata.load_all_models() == []
     else:
         model = asyncio.run(run())
-        assert (env / model.relative_path).read_bytes() == PAYLOAD
+        # Every Hugging Face download is a package; the file keeps its repo path.
+        assert model.kind == "package" and model.relative_path == "llm/repo"
+        assert (env / model.relative_path / "model.gguf").read_bytes() == PAYLOAD
         assert metadata.load_model(model.id).source.commit == COMMIT
         assert model.source.repo_id == "org/repo"
-        assert model.hash == {"sha256": digest}
+        member = model.package["files"][0]
+        assert member["hashes"]["sha256"] == digest
+        assert member["verification"]["status"] == "verified"
+        assert model.package["variants"][0]["entrypoint"] == "model.gguf"
     assert requests == [pinned]
     files.assert_awaited_once_with("org/repo", COMMIT)
 

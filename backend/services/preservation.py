@@ -6,6 +6,7 @@ import json
 from io import BytesIO
 import re
 import socket
+import os
 import shutil
 import uuid
 from html.parser import HTMLParser
@@ -134,11 +135,27 @@ def _hf_kind(filename: str) -> str | None:
     return None
 
 
-async def capture_material(model_id: str, provider: str, context: dict, local_sha256: str | None) -> dict:
-    """Write a new capture generation, leaving earlier captures usable on refresh."""
+def legacy_capture_root(model_id: str) -> tuple[Path, str]:
+    """A new capture generation for catalog-only (not yet exported) models."""
+    relative_root = Path(config.METADATA_DIR_NAME) / 'supporting' / model_id / uuid.uuid4().hex
+    return safe_resolve(config.LIBRARY_PATH, str(relative_root)), str(relative_root)
+
+
+def rebase_capture(capture: dict, prefix: str) -> dict:
+    """Return a copy whose captured paths are library-relative under ``prefix``."""
+    rebased = dict(capture)
+    rebased['files'] = [{**item, 'path': f"{prefix}/{item['path']}"} if item.get('path') else dict(item)
+                        for item in capture['files']]
+    return rebased
+
+
+async def capture_material(root: Path, prefix: str, provider: str, context: dict, local_sha256: str | None) -> dict:
+    """Capture source material into ``root``; returned paths are ``prefix``-relative.
+
+    ``capture.json`` inside ``root`` records root-relative paths, so it remains
+    meaningful wherever the bundle is copied.
+    """
     generation = uuid.uuid4().hex
-    relative_root = Path(config.METADATA_DIR_NAME) / 'supporting' / model_id / generation
-    root = safe_resolve(config.LIBRARY_PATH, str(relative_root))
     root.mkdir(parents=True, exist_ok=False)
     capture = {'generation': generation, 'captured_at': to_iso(get_now()), 'provider': provider, 'files': [], 'usage': {},
                'verification': {'local_sha256': local_sha256}, 'identity': {}, 'permissions': {}}
@@ -150,7 +167,7 @@ async def capture_material(model_id: str, provider: str, context: dict, local_sh
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
         record = {'kind': kind, 'label': label or path, 'status': 'captured',
-                  'path': str(relative_root / path), 'size': len(data),
+                  'path': path, 'size': len(data),
                   'sha256': hashlib.sha256(data).hexdigest()}
         capture['files'].append(record)
         return record
@@ -297,7 +314,7 @@ async def capture_material(model_id: str, provider: str, context: dict, local_sh
         for item in capture['files']:
             if item.get('status') == 'captured' and item['kind'] in ('tokenizer', 'config') and item['path'].endswith('.json'):
                 try:
-                    data = json.loads(safe_resolve(config.LIBRARY_PATH, item['path']).read_text())
+                    data = json.loads(safe_resolve(root, item['path']).read_text())
                     if isinstance(data, dict) and data.get('chat_template'):
                         capture['files'].append({**item, 'kind': 'chat-template', 'label': 'Chat template embedded in ' + item['label']})
                         break
@@ -308,7 +325,7 @@ async def capture_material(model_id: str, provider: str, context: dict, local_sh
             if not any(item['kind'] == kind for item in capture['files']):
                 unavailable(kind, kind.replace('-', ' ').capitalize(), 'No separate matching file was published at the selected commit')
     save_json('capture.json', {key: value for key, value in capture.items()}, 'manifest', 'Source capture inventory')
-    return capture
+    return rebase_capture(capture, prefix)
 
 
 def preservation_view(model) -> dict | None:
@@ -335,6 +352,9 @@ def preservation_view(model) -> dict | None:
                           for f in manifest.get('files', []) if f.get('role') != 'weights']}
     else:
         return None
+    from .portable_catalog import current_verification
+    view['current_verification'] = current_verification(model)
+    view['portable'] = bool(model.portable)
     usage = view.get('usage', {})
     view['settings_markdown'] = _details(usage.get('recommended') or {})
     view['training_markdown'] = _details(usage.get('training', {}).get('details') or {})
@@ -351,9 +371,16 @@ def _file_hash(path: Path) -> str:
 
 
 async def refresh_material(model_id: str):
-    """Re-verify source identity and replace only the preserved-source fields."""
+    """Re-verify source identity and replace only the preserved-source fields.
+
+    Personal metadata and payload bytes never change. A confirmed local hash
+    mismatch is persisted as its own outcome and clears the current verified
+    claim; network/capture failures retain the previous record unchanged.
+    """
     from . import civitai, huggingface
-    from .metadata import load_model, save_model, rebuild_index, metadata_write_lock
+    from .metadata import load_model, save_model, metadata_write_lock
+    from .portable import assets_path, PortableError
+    from .portable_catalog import persist_model, record_verification, transfers_dir
     model = load_model(model_id)
     if not model:
         raise ValueError('Model not found')
@@ -361,14 +388,21 @@ async def refresh_material(model_id: str):
     original_stat = payload.stat()
     local_hash = await asyncio.to_thread(_file_hash, payload)
     provider = model.source.provider
+    published = None
     if provider == 'civitai':
         if model.source.version_id:
             url = f'https://civitai.com/api/download/models/{model.source.version_id}'
         else:
             original_source = (model.archive_snapshot or {}).get('source') or {}
             url = original_source.get('url') or model.source.url or ''
-        context = await civitai.resolve_file(url, model.source.model_id, model.source.version_id,
-                                            model.source.file_id, local_sha256=local_hash)
+        if model.source.file_id:
+            # Exact file identity is known: resolve it, then compare bytes ourselves.
+            context = await civitai.resolve_file(url, model.source.model_id, model.source.version_id,
+                                                model.source.file_id)
+        else:
+            context = await civitai.resolve_file(url, model.source.model_id, model.source.version_id,
+                                                None, local_sha256=local_hash)
+        published = context['sha256']
     elif provider == 'huggingface':
         repo_id, commit, filename = model.source.repo_id, model.source.commit, model.source.filename
         if not repo_id or not commit:
@@ -382,14 +416,34 @@ async def refresh_material(model_id: str):
             selected = matches[0] if len(matches) == 1 else None
         if selected is None:
             raise ValueError('Cannot identify the original file at the pinned Hugging Face commit')
-        if selected.get('sha256') and selected['sha256'].lower() != local_hash:
-            raise ValueError('Local file does not match the published Hugging Face SHA-256')
+        published = selected.get('sha256')
         context = {'info': info, 'files': files, 'parsed': {'repo_id': repo_id, 'filename': selected['filename']},
-                   'sha256': selected.get('sha256')}
+                   'sha256': published}
     else:
-        raise ValueError('Source refresh currently requires a Hugging Face or Civitai source')
-    captured = await capture_material(model_id, provider, context, local_hash)
+        raise ValueError('No Civitai or Hugging Face source is recorded for this model. Add its Civitai version '
+                         'URL or pinned Hugging Face file URL as the source, then refresh.')
+
+    if published and published.lower() != local_hash:
+        _persist_mismatch(model_id, model.relative_path, local_hash, original_stat, published)
+        raise ValueError('Local file does not match the published SHA-256; current verification was cleared '
+                         'and the previous source record retained')
+
+    if model.portable:
+        stage = transfers_dir() / f'refresh-{uuid.uuid4().hex}'
+        capture_root = stage / 'source'
+        final_prefix = str(assets_path(Path(model.relative_path)) / 'source')
+    else:
+        capture_root, final_prefix = legacy_capture_root(model_id)
+        stage = capture_root
+    try:
+        captured = await capture_material(capture_root, final_prefix, provider, context, local_hash)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+
     saved = False
+    replaced = None
+    target = None
     try:
         with metadata_write_lock:
             # Reload after network I/O so concurrent personal edits are never overwritten.
@@ -401,17 +455,61 @@ async def refresh_material(model_id: str):
             current_stat = payload.stat()
             if (current_stat.st_size, current_stat.st_mtime_ns, current_stat.st_ino) != (original_stat.st_size, original_stat.st_mtime_ns, original_stat.st_ino):
                 raise ValueError('Model bytes changed during source capture; retry the refresh')
+            if current.portable:
+                assets = assets_path(payload)
+                if assets.is_symlink():
+                    raise PortableError('The assets directory is a symlink; refusing to write into it')
+                target = assets / 'source'
+                assets.mkdir(exist_ok=True)
+                if os.path.lexists(target):
+                    replaced = assets / f'.source-replaced-{uuid.uuid4().hex}'
+                    os.rename(target, replaced)
+                os.rename(capture_root, target)
+                # Keep exported material that lives outside the replaced source capture.
+                assets_prefix = str(assets_path(Path(current.relative_path))) + '/'
+                kept = [item for item in (current.preservation or {}).get('files', [])
+                        if item.get('path') and not item['path'].startswith(final_prefix + '/')
+                        and item['path'].startswith(assets_prefix)]
+                captured = {**captured, 'files': captured['files'] + kept}
             current.preservation = captured
             if provider == 'civitai':
                 identity = captured['identity']
                 for key in ('model_id', 'version_id', 'file_id', 'published_sha256'):
                     setattr(current.source, key, identity[key])
-            current.hash = {'sha256': local_hash}
-            save_model(current)
+            record_verification(current, local_hash, current_stat, published=published)
+            persist_model(current)
             saved = True
-            rebuild_index()
     finally:
         if not saved:
-            directory = safe_resolve(config.LIBRARY_PATH, str(Path(config.METADATA_DIR_NAME) / 'supporting' / model_id / captured['generation']))
-            shutil.rmtree(directory, ignore_errors=True)
+            if target is not None and target.exists() and not os.path.lexists(capture_root):
+                os.rename(target, capture_root)
+            if replaced is not None and replaced.exists():
+                os.rename(replaced, target)
+            shutil.rmtree(stage, ignore_errors=True)
+        else:
+            if replaced is not None:
+                shutil.rmtree(replaced, ignore_errors=True)
+            if current.portable:
+                shutil.rmtree(stage, ignore_errors=True)
     return preservation_view(current)
+
+
+def _persist_mismatch(model_id: str, relative_path: str, local_hash: str, stat, published: str) -> None:
+    """Record a confirmed mismatch; if that fails, still clear the active verified claim."""
+    from .metadata import load_model, save_model, metadata_write_lock, rebuild_index
+    from .portable_catalog import persist_model, record_verification
+    with metadata_write_lock:
+        current = load_model(model_id)
+        if current is None or current.relative_path != relative_path:
+            return
+        record_verification(current, local_hash, stat, published=published)
+        try:
+            persist_model(current)
+        except Exception as exc:
+            fallback = load_model(model_id)
+            if fallback is not None:
+                fallback.verification = {**(fallback.verification or {}), 'current': 'unverified'}
+                save_model(fallback)
+                rebuild_index()
+            raise ValueError(f'Local file does not match the published SHA-256, and the mismatch could not be '
+                             f'saved ({exc}); the model is now shown as unverified') from exc

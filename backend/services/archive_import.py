@@ -143,7 +143,8 @@ def repair_imported_descriptions() -> int:
     updated = 0
     with metadata_write_lock:
         for model in load_all_models():
-            if not model.archive_snapshot or not model.archive_manifest_path:
+            # Portable sidecars are authoritative; startup never rewrites them.
+            if not model.archive_snapshot or not model.archive_manifest_path or model.portable:
                 continue
             try:
                 entry = safe_resolve(config.LIBRARY_PATH, model.archive_manifest_path).parent
