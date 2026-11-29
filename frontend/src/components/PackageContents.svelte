@@ -36,8 +36,8 @@
       view = await api.setVariantProjector(modelId, variantId, file || null);
       onUpdated?.();
     } catch (err) {
+      await load();  // load() clears error on success; report the failure after it
       error = err.message;
-      await load();
     } finally {
       busy = '';
     }
@@ -56,8 +56,8 @@
       else await api.refreshPreservedMaterial(modelId);
       await load();
     } catch (err) {
+      await load();  // load() clears error on success; report the failure after it
       error = err.message;
-      await load();
     } finally {
       busy = '';
     }
