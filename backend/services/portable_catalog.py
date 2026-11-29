@@ -807,10 +807,33 @@ def rebuild_catalog(dry_run: bool = False) -> dict:
             categories.add(model.category)
             if not dry_run:
                 metadata.save_model(model)
+        result["restored"] = []
         for model in models:
-            if model.portable and model.id not in seen and not (_lib() / model.relative_path).exists():
+            if not model.portable or model.id in seen:
+                continue
+            if not (_lib() / model.relative_path).exists():
                 result["issues"].append(_issue("missing-payload", model.relative_path,
                                                "Cataloged portable model is missing from disk", id=model.id))
+                continue
+            bundle = bundle_for(model)
+            current = read_document(bundle)
+            if current.status != "missing":
+                continue  # invalid/foreign/duplicate metadata is reported by the scan, never replaced
+            # The payload is tracked but its sidecar/manifest was deleted. Recreate it from the
+            # catalog record: create-only, so nothing that exists can be overwritten.
+            if dry_run or model.portable.get("read_only"):
+                result["issues"].append(_issue("missing-sidecar", _rel(bundle.metadata),
+                                               "Portable metadata is missing; rebuild recreates it from the catalog",
+                                               id=model.id))
+                continue
+            try:
+                write_model_sidecar(model, create=True)
+                metadata.save_model(model)
+                result["restored"].append(_rel(bundle.metadata))
+            except PortableError as exc:
+                result["issues"].append(_issue("missing-sidecar", _rel(bundle.metadata),
+                                               f"Portable metadata is missing and could not be recreated: {exc}",
+                                               id=model.id))
         if dry_run:
             known = {c.id for c in metadata.load_categories()}
             result["categories_added"] = sorted(c for c in categories - known if c)

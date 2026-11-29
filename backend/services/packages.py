@@ -379,6 +379,9 @@ def prepare_variants(plan: dict, variants: list[dict] | None, tags: list[str] | 
     proposal = propose_variants([{"path": p, **plan["files"][p]} for p in plan["files"]], repo_id=plan["repo_id"],
                                 tags=tags, taken_ids=taken_variants)
     chosen = copy.deepcopy(variants) if variants is not None else proposal["variants"]
+    if target is None and not chosen:
+        raise PortableError("A new package needs at least one variant with weight files; "
+                            "select the model weights as well as any supporting files")
     parts = {m["path"]: (m["part"], m["parts"]) for m in proposal["members"] if "part" in m}
     parts.update({f["path"]: (f["part"], f["parts"]) for f in existing_files if "part" in f})
     _validate_variants(chosen, set(plan["files"]) | {f["id"] for f in existing_files}, taken_variants, parts)
@@ -846,6 +849,8 @@ def create_package(model_ids: list[str], name: str, category: str, subfolder: st
         models: list[ModelMetadata] = plan["_models"]
         proposal = plan["proposal"]
         chosen = copy.deepcopy(variants) if variants is not None else proposal["variants"]
+        if not chosen:
+            raise PortableError("A package needs at least one variant with weight files")
         parts = {m["path"]: (m["part"], m["parts"]) for m in proposal["members"] if "part" in m}
         _validate_variants(chosen, {m.filename for m in models}, set(), parts)
         root = config.LIBRARY_PATH

@@ -484,3 +484,21 @@ def test_create_package_adopts_a_dedicated_folder_in_place(lib):
     assert package.relative_path == "llm/my-model"
     assert package.package["variants"][0]["entrypoint"] == "m-00001-of-00002.gguf"
     assert len(metadata.load_all_models()) == 1
+
+
+def test_new_package_requires_a_weight_variant(lib, fake_hf):
+    with pytest.raises(portable.PortableError, match="at least one variant"):
+        acquire("Qwen/Qwen-Base", A, ["config.json", "tokenizer.json"])
+    assert fake_hf == [] and metadata.load_all_models() == []
+    model = acquire("Qwen/Qwen-Base", A, ["config.json", "model.safetensors.index.json",
+                                          "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"])
+    extended = acquire("Qwen/Qwen-Base", A, ["tokenizer.json"])  # supporting-only additions are fine
+    assert extended.id == model.id and len(extended.package["variants"]) == 1
+
+
+def test_deleted_package_manifest_is_restored_by_rebuild(lib):
+    model = acquire("unsloth/Qwen-GGUF", A, ["Q8_0/Qwen-Q8_0.gguf"])
+    (lib / model.relative_path / "model.json").unlink()
+    assert any(i["type"] == "missing-sidecar" for i in library.scan_library()["issues"])
+    assert portable_catalog.rebuild_catalog()["restored"] == [f"{model.relative_path}/model.json"]
+    assert portable_catalog.package_status(metadata.load_model(model.id))["variants"][0]["complete"]

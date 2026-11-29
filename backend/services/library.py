@@ -91,6 +91,19 @@ def scan_library() -> dict:
     existing_models = load_all_models()
     tracked_paths = {m.relative_path for m in existing_models}
     by_id = {m.id: m for m in existing_models}
+    issues = list(state.issues)
+    from .portable_catalog import bundle_for
+    from .portable import read_document
+    for model in existing_models:
+        if not model.portable:
+            continue
+        try:
+            bundle = bundle_for(model)
+        except ValueError:
+            continue
+        if bundle.anchor.exists() and read_document(bundle).status == "missing":
+            issues.append({"type": "missing-sidecar", "path": str(bundle.metadata.relative_to(lib_path)), "id": model.id,
+                           "message": "Portable metadata is missing; rebuild the catalog to recreate it"})
 
     untracked = []
     all_categories = load_categories()
@@ -146,8 +159,8 @@ def scan_library() -> dict:
             "portable": portable,
         })
 
-    logger.info(f"Scan found {len(untracked)} untracked model files and {len(state.issues)} issues")
-    return {"untracked": untracked, "issues": state.issues}
+    logger.info(f"Scan found {len(untracked)} untracked model files and {len(issues)} issues")
+    return {"untracked": untracked, "issues": issues}
 
 
 def scan_for_untracked() -> list[dict]:

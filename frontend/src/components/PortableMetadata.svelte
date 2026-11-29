@@ -29,7 +29,8 @@
     }
   }
 
-  const rebuildCount = (result) => result.imported + result.updated + result.relocated;
+  const restorable = (result) => (result.issues || []).filter((issue) => issue.type === 'missing-sidecar').length;
+  const rebuildCount = (result) => result.imported + result.updated + result.relocated + (result.dry_run ? restorable(result) : 0);
 </script>
 
 <section class="mb-8 rounded-lg border border-gray-700 bg-gray-800 p-4">
@@ -68,7 +69,7 @@
     </div>
     {#if rebuildResult}
       <p class="mt-3 text-sm text-gray-300" role="status">
-        {rebuildResult.imported} new, {rebuildResult.updated} updated, {rebuildResult.relocated} moved, {rebuildResult.unchanged} unchanged{rebuildResult.dry_run ? ' (preview)' : ''}.
+        {rebuildResult.imported} new, {rebuildResult.updated} updated, {rebuildResult.relocated} moved, {rebuildResult.unchanged} unchanged{#if rebuildResult.restored?.length}, {rebuildResult.restored.length} missing metadata file(s) recreated{/if}{rebuildResult.dry_run ? ' (preview)' : ''}.
         {#if rebuildResult.categories_added.length}Categories restored: {rebuildResult.categories_added.join(', ')}.{/if}
       </p>
       {#each rebuildResult.conflicts as item}

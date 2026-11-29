@@ -478,3 +478,29 @@ def test_format_metadata_validates_and_survives_edits(lib):
     assert json.loads(path.read_text())['format'] == doc['format']
     doc['format']['compatible_runtimes'] = [{'runtime': 'strata', 'basis': 'rumour'}]
     assert portable.validate_document(doc, 'q.gguf')
+
+
+def test_deleted_sidecar_is_reported_and_restored_by_rebuild(lib):
+    put(lib, 'loras/x.safetensors')
+    model = library.catalog_model('loras/x.safetensors', 'X', 'loras', preserve_path=True)
+    library.update_model_metadata(model.id, {'name': 'Kept edit'})
+    (lib / 'loras/x.safetensors.json').unlink()
+    issues = library.scan_library()['issues']
+    assert any(i['type'] == 'missing-sidecar' and i['id'] == model.id for i in issues)
+    preview = portable_catalog.rebuild_catalog(dry_run=True)
+    assert any(i['type'] == 'missing-sidecar' for i in preview['issues'])
+    assert not (lib / 'loras/x.safetensors.json').exists()  # dry run writes nothing
+    result = portable_catalog.rebuild_catalog()
+    assert result['restored'] == ['loras/x.safetensors.json']
+    assert json.loads((lib / 'loras/x.safetensors.json').read_text())['metadata']['name'] == 'Kept edit'
+    library.update_model_metadata(model.id, {'name': 'Editable again'})  # no StaleRevision
+    assert not library.scan_library()['issues']
+
+
+def test_rebuild_never_replaces_foreign_metadata_at_a_tracked_path(lib):
+    put(lib, 'loras/x.safetensors')
+    library.catalog_model('loras/x.safetensors', 'X', 'loras', preserve_path=True)
+    (lib / 'loras/x.safetensors.json').write_text('{"someone": "else"}')
+    result = portable_catalog.rebuild_catalog()
+    assert result['restored'] == []
+    assert json.loads((lib / 'loras/x.safetensors.json').read_text()) == {'someone': 'else'}
