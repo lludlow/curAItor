@@ -11,7 +11,7 @@
   const providerLabel = $derived.by(() => {
     const url = bookmark.source?.url?.toLowerCase() || '';
     if (url.includes('huggingface.co') || url.includes('hf.co')) return 'HF';
-    if (url.includes('civitai.com')) return 'Civit';
+    if (/^https:\/\/(www\.)?civitai\.(com|red|green)\//.test(url)) return 'Civit';
     if (url) return null;
     return null;
   });

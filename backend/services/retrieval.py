@@ -36,7 +36,7 @@ def detect_provider(url: str) -> Optional[str]:
     hostname = urlsplit(url).hostname
     if hostname == "huggingface.co":
         return "huggingface"
-    if hostname == "civitai.com":
+    if civitai.is_civitai_host(hostname):
         return "civitai"
     return None
 

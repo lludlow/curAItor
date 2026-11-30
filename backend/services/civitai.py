@@ -13,6 +13,21 @@ from .. import config
 logger = logging.getLogger(__name__)
 
 CIVITAI_API_BASE = "https://civitai.com/api/v1"
+# civitai.red (adult) and civitai.green (SFW) are front ends over the same model
+# and version IDs; all API and download calls still go to civitai.com.
+CIVITAI_HOSTS = frozenset({"civitai.com", "civitai.red", "civitai.green"})
+
+
+def is_civitai_host(hostname: str | None) -> bool:
+    hostname = (hostname or "").lower()
+    return hostname in CIVITAI_HOSTS or any(hostname == "www." + host for host in CIVITAI_HOSTS)
+
+
+def is_civitai_url(url: str | None) -> bool:
+    try:
+        return is_civitai_host(urlsplit((url or "").strip()).hostname)
+    except ValueError:
+        return False
 
 _client: httpx.AsyncClient | None = None
 _client_key: str | None = None
@@ -39,7 +54,7 @@ def _get_headers() -> dict:
 
 def parse_civitai_url(url: str) -> Optional[dict]:
     parsed = urlsplit(url.strip())
-    if (parsed.scheme != "https" or parsed.hostname != "civitai.com"
+    if (parsed.scheme != "https" or not is_civitai_host(parsed.hostname)
             or parsed.port not in (None, 443) or parsed.username or parsed.password):
         return None
     query = parse_qs(parsed.query)

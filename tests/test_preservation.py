@@ -100,6 +100,14 @@ def test_civitai_urls_are_authority_checked(url):
     assert civitai.parse_civitai_url(url) is None
 
 
+@pytest.mark.parametrize('host', ['civitai.red', 'civitai.green', 'www.civitai.com'])
+def test_civitai_mirror_hosts_are_civitai_sources(host):
+    url = f'https://{host}/models/10?modelVersionId=20'
+    assert civitai.parse_civitai_url(url) == {'model_id': '10', 'version_id': '20', 'file_id': None}
+    assert retrieval.detect_provider(url) == 'civitai'
+    assert civitai.parse_civitai_url(f'https://{host}.evil.test/models/10') is None
+
+
 def test_no_trigger_needed_is_distinct_from_no_information(source):
     model, version = source
     assert preservation.civitai_usage(model, version)['activation']['status'] == 'not-published'

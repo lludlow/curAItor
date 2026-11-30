@@ -24,6 +24,7 @@ from ..services.bookmarks import (
     load_bookmark_index,
 )
 from ..services.metadata import load_categories
+from ..services.civitai import is_civitai_url
 from ..services import metadata as meta_service
 from ..utils import validate_model_id
 from datetime import datetime, timezone
@@ -77,7 +78,7 @@ def _derive_provider(url: Optional[str]) -> Optional[str]:
     lower = url.lower()
     if "huggingface.co" in lower or "hf.co" in lower:
         return "huggingface"
-    if "civitai.com" in lower:
+    if is_civitai_url(url):
         return "civitai"
     return "url"
 
