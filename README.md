@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/gaitor-logo.png" alt="gAItor logo" width="200" />
+  <img src="docs/curaitor-logo.png" alt="curAItor logo" width="200" />
 </p>
 
-# gAItor
+# curAItor
 
-AI local model asset manager and sync tool. A self-hosted, Docker-based web UI for managing AI model files across a **library** (NAS/source of truth) and one or more **hosts** (inferencing machines).
-
-Think of it as a smart FTP specifically designed for AI models - browse, sync, retrieve from Hugging Face / CivitAI and other URL's, and deploy models across your local AI infrastructure.
+A self-hosted preservation library for local AI models. curAItor keeps a **library**
+(NAS/source of truth) of models with pinned source provenance and captured source
+material, and syncs selected files to one or more **hosts** (inferencing machines).
 
 <p align="center">
   <img src="docs/screenshot_1.png" alt="Library view" width="49%" />
@@ -17,11 +17,11 @@ Think of it as a smart FTP specifically designed for AI models - browse, sync, r
   <img src="docs/screenshot_4.png" alt="Settings" width="49%" />
 </p>
 
-## This fork
+## Origins
 
-This fork adapts gAItor into a flexible local model library: preserve models and
-useful source material, organize them freely, and sync selected files to inference
-machines. Models remain editable, movable, replaceable, and removable.
+curAItor began as a fork of [gAItor](https://github.com/kernelkaribou/gaitor) and
+adapts it into a flexible local model library: preserve models and useful source
+material, organize them freely, and sync selected files to inference machines. Models remain editable, movable, replaceable, and removable.
 
 ### Added capabilities
 
@@ -37,7 +37,7 @@ machines. Models remain editable, movable, replaceable, and removable.
   captured. Hugging Face acquisitions preserve model cards, license files, config,
   tokenizer/chat-template assets, and shard indexes at the pinned commit.
   Source captures live beside the model in `<filename>.assets/source/`. Catalog-only
-  models from before portable metadata keep `.gaitor/supporting/` until exported.
+  models from before portable metadata keep `.curaitor/supporting/` until exported.
 - **Source refresh:** model details show a **Preserved source material** section
   with exact identity, verification, usage, permissions, and captured/unavailable
   file lists. **Capture source material** can enrich an already downloaded model;
@@ -94,7 +94,7 @@ existing archive directories and can be downloaded from model details. Sync stil
 copies selected model files individually; automatic dependency installation,
 complete shard/config/tokenizer sync bundles remain follow-up work. New downloads
 now capture available supporting files with explicit limits and unavailable-item records. No immutability policy is imposed
-by this fork. Previously read-only files retain their existing filesystem permissions.
+by curAItor. Previously read-only files retain their existing filesystem permissions.
 
 ### Normalize an existing imported archive
 
@@ -103,28 +103,28 @@ by this fork. Previously read-only files retain their existing filesystem permis
 > migration remains available only for libraries that already planned it.
 
 The canonical managed layout is `<category>/<filename>` for model weights and
-`.gaitor/supporting/<catalog-id>/<capture-id>/` for preserved source material.
+`.curaitor/supporting/<catalog-id>/<capture-id>/` for preserved source material.
 Existing imports can be moved into this layout with the offline migration module.
 It preserves model IDs, personal names/descriptions/tags/categories, source identity,
 original manifest snapshots, every source file, previews, licenses, and generated
 historical records. Filename collisions receive a deterministic hash suffix.
 
-Use a container image containing this module. Stop gAItor before applying or rolling
+Use a container image containing this module. Stop curAItor before applying or rolling
 back; the explicit offline flag is required. From a checkout with Compose configured:
 
 ```sh
-docker compose stop gaitor
-docker compose run --rm --no-deps --entrypoint python gaitor -m backend.migrate_layout \
-  --root /library --plan /library/.gaitor/migrations/layout/plan.json --migration-id layout
+docker compose stop curaitor
+docker compose run --rm --no-deps --entrypoint python curaitor -m backend.migrate_layout \
+  --root /library --plan /library/.curaitor/migrations/layout/plan.json --migration-id layout
 # Review the plan before applying.
-docker compose run --rm --no-deps --entrypoint python gaitor -m backend.migrate_layout \
-  --root /library --plan /library/.gaitor/migrations/layout/plan.json --apply --offline-confirmed
-docker compose start gaitor
+docker compose run --rm --no-deps --entrypoint python curaitor -m backend.migrate_layout \
+  --root /library --plan /library/.curaitor/migrations/layout/plan.json --apply --offline-confirmed
+docker compose start curaitor
 ```
 
 The plan contains private catalog metadata; keep it local. The migration verifies
 SHA-256 before and after each relocation, keeps an original catalog/index backup,
-and journals progress beneath `.gaitor/migrations/<migration-id>/`. Original manifests
+and journals progress beneath `.curaitor/migrations/<migration-id>/`. Original manifests
 and checksum documents are retained as historical records; `path-map.json` alongside
 them records their current locations. Weight bytes are renamed on the same filesystem;
 cross-device moves fail safely instead of silently copying/deleting large files.
@@ -143,7 +143,7 @@ mismatches. It never re-downloads weights or fetches upstream metadata.
 
 Pushes to `dev` and `feature/**` run backend tests, build an AMD64 container,
 and check its startup, frontend, API, and configured non-root UID/GID before
-publishing AMD64 and ARM64 images to `ghcr.io/lludlow/gaitor`.
+publishing AMD64 and ARM64 images to `ghcr.io/lludlow/curaitor`.
 
 - `test`: current `feature/local-model-library` build for manual testing.
 - `feature-local-model-library`: branch-specific image.
@@ -154,7 +154,7 @@ The workflow run summary records the published digest. ARM64 is built but its
 runtime is not exercised by the AMD64 smoke test. Registry access must be granted
 or the package made public before pulling from another machine.
 
-For a registry image, set `image: ghcr.io/lludlow/gaitor:test` in your Compose
+For a registry image, set `image: ghcr.io/lludlow/curaitor:test` in your Compose
 service, remove `build:`, set your volume mounts, then run:
 
 ```sh
@@ -162,18 +162,20 @@ docker compose pull
 docker compose up -d
 ```
 
-### Run this fork
+### Build from source
 
-Build from this checkout so the container includes the fork changes:
+Clone and build the container locally:
 
 ```sh
+git clone https://github.com/lludlow/curaitor.git
+cd curaitor
 docker compose up -d --build
 ```
 
 Edit `docker-compose.yml` first to mount your library and inference host directories.
 For an existing archive, mount the directory containing `library/` at `/library`,
 or mount the inner `library/` directly; the importer searches recursively. Metadata
-is written under `/library/.gaitor/`; the source manifest and payloads are not changed
+is written under `/library/.curaitor/`; the source manifest and payloads are not changed
 by import. Keep the mount writable for normal model management.
 
 For local development, run `make setup-backend`, `make setup-frontend`, and
@@ -203,10 +205,10 @@ The original project documentation follows.
 ```yaml
 # docker-compose.yml
 services:
-  gaitor:
+  curaitor:
     build: .
-    image: gaitor:local
-    container_name: gaitor
+    image: curaitor:local
+    container_name: curaitor
     environment:
       - PUID=1000
       - PGID=1000
@@ -301,13 +303,13 @@ make test
 
 ## Storage & Sidecar Files
 
-gAItor stores all metadata as lightweight JSON files alongside your models — no database required. Here is what gets created and where, so you know exactly what to expect (and clean up) at the filesystem level.
+curAItor stores all metadata as lightweight JSON files alongside your models — no database required. Here is what gets created and where, so you know exactly what to expect (and clean up) at the filesystem level.
 
 ### Library (`/library`)
 
 Each model's durable metadata lives **next to the model** in a portable sidecar
 named after the complete filename. Copy a model together with its `.json` and
-`.assets/` and it remains identified on another machine or library. The `.gaitor/`
+`.assets/` and it remains identified on another machine or library. The `.curaitor/`
 directory is a rebuildable catalog cache plus operational state.
 
 ```
@@ -321,7 +323,7 @@ directory is a rebuildable catalog cache plus operational state.
 ├── llm/
 │   ├── example-Q4_K_M.gguf
 │   └── example-Q4_K_M.gguf.json             # Same stem, different extension: separate sidecar
-└── .gaitor/                                 # Catalog cache and operational state
+└── .curaitor/                                 # Catalog cache and operational state
     ├── config.json, categories.json         # Library settings and category presentation
     ├── models/<model-uuid>.json             # Catalog projection of each model
     ├── index.json, index_bookmarks.json     # Compiled indexes for fast reads
@@ -338,16 +340,16 @@ guidance, and sidecar-relative references to supporting files. The JSON Schema i
 [`backend/schemas/portable-model.schema.json`](backend/schemas/portable-model.schema.json);
 see [`docs/portable-library-spec.md`](docs/portable-library-spec.md) for the full contract.
 
-- **Rebuild:** deleting `.gaitor/` loses no model metadata. Initializing the library
+- **Rebuild:** deleting `.curaitor/` loses no model metadata. Initializing the library
   again imports every portable sidecar. **Settings → Rebuild catalog** does the same
-  for models copied in, moved, or edited outside gAItor. Rebuild never hashes weights
+  for models copied in, moved, or edited outside curAItor. Rebuild never hashes weights
   or contacts sources; recorded verification shows as unverified until you rehash.
 - **Edits** are written to the sidecar first (atomically), then to the catalog. If a
-  sidecar changed outside gAItor, edits are refused until you rescan. Renames and
+  sidecar changed outside curAItor, edits are refused until you rescan. Renames and
   moves carry the payload, sidecar, and assets together.
 - **Existing catalogs:** models cataloged before portable metadata keep working from
-  `.gaitor/`. **Refresh source material** on one of them is all it takes to make it
-  match a gAItor download: its sidecar and assets are published beside the file, and
+  `.curaitor/`. **Refresh source material** on one of them is all it takes to make it
+  match a curAItor download: its sidecar and assets are published beside the file, and
   fields a download would set (thumbnail, source name, blank description, format)
   are filled without replacing anything you set. **Settings → Export** publishes their sidecars and copies their source
   material beside them (credentials and machine paths are redacted from the copies).
@@ -375,7 +377,7 @@ llm/Qwen3.8-Flash-Next-GGUF/
 └── BF16/...                            # Added later as another variant
 ```
 
-- **Variants** are explicit file lists. gAItor proposes them (a numbered shard set,
+- **Variants** are explicit file lists. curAItor proposes them (a numbered shard set,
   a folder like `S/` with its `-dense` companion, a single file) and you adjust names
   and the entry file before downloading. Shared files such as a projector are one
   member referenced by several variants. A projector is attached only when you
@@ -402,26 +404,26 @@ llm/Qwen3.8-Flash-Next-GGUF/
 - **Create package** (in a model's Group section) combines loose files, for example a
   GGUF and its mmproj, after a preview of the exact moves. A folder that holds only
   those files is adopted in place. Member metadata is kept in the manifest.
-- Package files keep their publisher names; gAItor never renames them, because
+- Package files keep their publisher names; curAItor never renames them, because
   runtimes find shards and companions by name.
 
-To remove gAItor's catalog, delete `.gaitor/`. To remove portable metadata as well,
+To remove curAItor's catalog, delete `.curaitor/`. To remove portable metadata as well,
 delete the `*.json` sidecars and `*.assets/` folders next to your models. Model files
 remain intact either way.
 
 ### Hosts (`/hosts/<host_id>`)
 
-Each synced model on a host gets a hidden sidecar file placed next to it. This is how gAItor tracks which library model a file belongs to and detects renames, moves, or content changes.
+Each synced model on a host gets a hidden sidecar file placed next to it. This is how curAItor tracks which library model a file belongs to and detects renames, moves, or content changes.
 
 ```
 /hosts/my-server/
 ├── checkpoints/
 │   ├── my-model.safetensors              # Copied model file
-│   └── .my-model.safetensors.gaitor.json # Sidecar metadata
-└── .gaitor-ignore                        # Optional: patterns to exclude from scans
+│   └── .my-model.safetensors.curaitor.json # Sidecar metadata
+└── .curaitor-ignore                        # Optional: patterns to exclude from scans
 ```
 
-**Sidecar file** (`.{filename}.gaitor.json`) — created when a model is synced or linked:
+**Sidecar file** (`.{filename}.curaitor.json`) — created when a model is synced or linked:
 
 ```json
 {
@@ -434,7 +436,7 @@ Each synced model on a host gets a hidden sidecar file placed next to it. This i
 }
 ```
 
-**`.gaitor-ignore`** — optional file at the host root, one pattern per line (fnmatch syntax). Files matching these patterns are excluded from host scans:
+**`.curaitor-ignore`** — optional file at the host root, one pattern per line (fnmatch syntax). Files matching these patterns are excluded from host scans:
 
 ```
 # Ignore application-generated files
@@ -442,7 +444,7 @@ Each synced model on a host gets a hidden sidecar file placed next to it. This i
 temp-models/*
 ```
 
-To fully remove gAItor tracking from a host, delete all `.gaitor.json` sidecar files and the `.gaitor-ignore` file. Your model files remain intact.
+To fully remove curAItor tracking from a host, delete all `.curaitor.json` sidecar files and the `.curaitor-ignore` file. Your model files remain intact.
 
 ## License
 

@@ -1,5 +1,5 @@
 """
-Configuration management for gAItor.
+Configuration management for curAItor.
 """
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ LIBRARY_PATH = Path(os.getenv("LIBRARY_PATH", "/library")).expanduser().resolve(
 HOSTS_ROOT = Path(os.getenv("HOSTS_ROOT", "/hosts")).expanduser().resolve()
 
 # Metadata directory name within the library
-METADATA_DIR_NAME = ".gaitor"
+METADATA_DIR_NAME = ".curaitor"
 
 # Server settings
 HOST = os.getenv("HOST", "0.0.0.0")
@@ -25,7 +25,7 @@ HUGGINGFACE_TOKEN = os.getenv("HUGGINGFACE_TOKEN", "")
 CIVITAI_API_KEY = os.getenv("CIVITAI_API_KEY", "")
 
 # GitHub repo for version checking
-GITHUB_REPO = os.getenv("GITHUB_REPO", "lludlow/gaitor")
+GITHUB_REPO = os.getenv("GITHUB_REPO", "lludlow/curaitor")
 
 # File transfer settings
 COPY_BUFFER_SIZE = 8 * 1024 * 1024  # 8MB chunks for file copy progress

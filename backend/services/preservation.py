@@ -519,7 +519,7 @@ def _default_name(filename: str) -> str:
 
 
 def _fill_like_download(model, provider: str, context: dict, captured: dict) -> None:
-    """Fill what a gAItor download would have recorded, never replacing personal values.
+    """Fill what a curAItor download would have recorded, never replacing personal values.
 
     A field counts as personal when it is in ``overrides`` or holds a non-default value.
     """

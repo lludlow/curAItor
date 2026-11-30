@@ -18,12 +18,12 @@ def checksum(path):
 
 
 def verify(root, plan):
-    journal = root / '.gaitor/migrations' / plan['migration_id']
+    journal = root / '.curaitor/migrations' / plan['migration_id']
     state = json.loads((journal / 'state.json').read_text())
     assert state['status'] == 'complete', 'Migration has not completed'
-    models = {path.stem: json.loads(path.read_text()) for path in (root / '.gaitor/models').glob('*.json')}
+    models = {path.stem: json.loads(path.read_text()) for path in (root / '.curaitor/models').glob('*.json')}
     assert sorted(models) == plan['catalog_ids']
-    index = {model['id']: model for model in json.loads((root / '.gaitor/index.json').read_text())}
+    index = {model['id']: model for model in json.loads((root / '.curaitor/index.json').read_text())}
     assert index == models
     moved = {item['id'] for item in plan['models']}
     samples = set()

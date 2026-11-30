@@ -251,7 +251,7 @@ def write_model_sidecar(model: ModelMetadata, *, create: bool = False, existing_
     expected = (model.portable or {}).get("digest")
     current = read_document(bundle)
     if not create and current.status == "native" and current.digest != expected:
-        raise StaleRevision(f"{bundle.metadata.name} changed outside gAItor; rescan the library to load it before editing")
+        raise StaleRevision(f"{bundle.metadata.name} changed outside curAItor; rescan the library to load it before editing")
     if existing_doc is None and current.status == "native":
         existing_doc = current.doc
     thumbnail = _sync_thumbnail(model, bundle)
@@ -319,7 +319,7 @@ def _relocate_package(model: ModelMetadata, new_dir: Path) -> list[str]:
         raise PortableError("A package cannot be moved inside itself")
     current = read_manifest(old_dir)
     if current.status != "native" or current.digest != (model.portable or {}).get("digest"):
-        raise StaleRevision(f"{_rel(old_dir)}/{MANIFEST_NAME} changed outside gAItor; rescan before moving")
+        raise StaleRevision(f"{_rel(old_dir)}/{MANIFEST_NAME} changed outside curAItor; rescan before moving")
     new_dir.parent.mkdir(parents=True, exist_ok=True)
     updated = model.model_copy(deep=True)
     updated.preservation = _rebase_preservation(model.preservation, _rel(old_dir), _rel(new_dir))
@@ -357,7 +357,7 @@ def relocate_bundle(model: ModelMetadata, new_anchor: Path) -> list[str]:
             raise PortableConflict(f"{target.name} already exists at the destination")
     current = read_sidecar(old_payload)
     if current.status != "native" or current.digest != (model.portable or {}).get("digest"):
-        raise StaleRevision(f"{sidecar_path(old_payload).name} changed outside gAItor; rescan before moving")
+        raise StaleRevision(f"{sidecar_path(old_payload).name} changed outside curAItor; rescan before moving")
     old_assets = assets_path(old_payload)
     if old_assets.is_symlink():
         raise PortableError("The assets directory is a symlink; refusing to move it")

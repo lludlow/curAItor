@@ -699,7 +699,7 @@ def _publish_addition(target: ModelMetadata, stage_root: Path, members: dict[str
         bundle = package_bundle(safe_resolve(config.LIBRARY_PATH, current.relative_path))
         manifest = read_manifest(bundle.root)
         if manifest.status != "native" or manifest.digest != (current.portable or {}).get("digest"):
-            raise StaleRevision(f"{current.relative_path}/{MANIFEST_NAME} changed outside gAItor; rescan and retry")
+            raise StaleRevision(f"{current.relative_path}/{MANIFEST_NAME} changed outside curAItor; rescan and retry")
         collisions, _reuse = _collisions(current, {p: selected[p] for p in members}, commit)
         if collisions:
             raise RevisionCollision(collisions, current)
@@ -898,7 +898,7 @@ def plan_create_package(model_ids: list[str], name: str, category: str, subfolde
             continue
         current = read_sidecar(payload)
         if current.status != "native" or current.digest != model.portable.get("digest"):
-            conflicts.append(f"{sidecar_path(payload).name} changed outside gAItor; rescan first")
+            conflicts.append(f"{sidecar_path(payload).name} changed outside curAItor; rescan first")
         if enclosing_package(payload) is not None:
             conflicts.append(f"{model.relative_path} is already inside a package")
         models.append(model)

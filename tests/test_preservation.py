@@ -23,11 +23,11 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(config, 'LIBRARY_PATH', tmp_path)
     monkeypatch.setattr(config, 'CIVITAI_API_KEY', '')
     monkeypatch.setattr(config, 'HUGGINGFACE_TOKEN', '')
-    for name, relative in {'METADATA_DIR': '.gaitor', 'MODELS_DIR': '.gaitor/models',
-                           'THUMBNAILS_DIR': '.gaitor/thumbnails', 'INDEX_FILE': '.gaitor/index.json',
-                           'CONFIG_FILE': '.gaitor/config.json', 'CATEGORIES_FILE': '.gaitor/categories.json'}.items():
+    for name, relative in {'METADATA_DIR': '.curaitor', 'MODELS_DIR': '.curaitor/models',
+                           'THUMBNAILS_DIR': '.curaitor/thumbnails', 'INDEX_FILE': '.curaitor/index.json',
+                           'CONFIG_FILE': '.curaitor/config.json', 'CATEGORIES_FILE': '.curaitor/categories.json'}.items():
         monkeypatch.setattr(metadata, name, tmp_path / relative)
-    monkeypatch.setattr(retrieval, 'THUMBNAILS_DIR', tmp_path / '.gaitor/thumbnails')
+    monkeypatch.setattr(retrieval, 'THUMBNAILS_DIR', tmp_path / '.curaitor/thumbnails')
     return tmp_path
 
 
@@ -78,7 +78,7 @@ def test_wrong_civitai_hash_never_publishes_model_or_supporting_files(source, mo
     assert not (isolated / 'loras/model.safetensors').exists()
     assert metadata.load_all_models() == []
     assert not list(isolated.rglob('*.downloading*'))
-    assert not (isolated / '.gaitor/supporting').exists()
+    assert not (isolated / '.curaitor/supporting').exists()
 
 
 @pytest.mark.parametrize('change,error', [('model', 'does not belong'), ('file', 'not found'), ('hash', 'valid SHA-256')])
@@ -167,7 +167,7 @@ def test_refresh_existing_lora_keeps_edits_and_checks_actual_bytes(source, monke
     listed = client.get(f'/api/models/{model.id}/preservation').json()['preservation']
     item = next(file for file in listed['files'] if file['status'] == 'captured')
     assert client.get(f"/api/models/{model.id}/supporting-files/{item['path']}").status_code == 200
-    assert client.get(f'/api/models/{model.id}/supporting-files/.gaitor/config.json').status_code == 404
+    assert client.get(f'/api/models/{model.id}/supporting-files/.curaitor/config.json').status_code == 404
     path.write_bytes(b'changed bytes')
     response = client.post(f'/api/models/{model.id}/preservation/refresh')
     assert response.status_code == 400

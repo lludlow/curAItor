@@ -305,7 +305,7 @@
         {/if}
       </div>
       <button
-        class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg disabled:opacity-50"
+        class="px-4 py-2 bg-jade hover:bg-jade-hover text-ink rounded-lg disabled:opacity-50"
         onclick={resolveUrl}
         disabled={resolving || !url.trim()}
       >
@@ -486,7 +486,7 @@
             Size: {formatSize(selectedFile.size)}
           </span>
           <button
-            class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg"
+            class="px-4 py-2 bg-jade hover:bg-jade-hover text-ink rounded-lg"
             onclick={startDownload}
           >
             Download to Library
@@ -611,7 +611,7 @@
             </div>
             <div class="w-full bg-gray-700 rounded-full h-2.5">
               <div
-                class="bg-green-500 h-2.5 rounded-full transition-all duration-300"
+                class="bg-jade h-2.5 rounded-full transition-all duration-300"
                 style="width: {uploadProgress}%"
               ></div>
             </div>
@@ -621,7 +621,7 @@
         <!-- Upload button -->
         <div class="flex gap-2 pt-2">
           <button
-            class="px-6 py-2 text-sm rounded bg-green-600 hover:bg-green-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+            class="px-6 py-2 text-sm rounded bg-jade hover:bg-jade-hover text-ink disabled:opacity-50 disabled:cursor-not-allowed"
             onclick={handleUpload}
             disabled={uploading || !uploadFile || !uploadName}
           >

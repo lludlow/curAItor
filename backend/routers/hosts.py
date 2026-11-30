@@ -310,7 +310,7 @@ async def import_model_endpoint(host_id: str, req: ImportRequest):
 
 @router.post("/{host_id}/ignore")
 async def ignore_pattern_endpoint(host_id: str, req: IgnoreRequest):
-    """Add a pattern to the host's .gaitor-ignore file."""
+    """Add a pattern to the host's .curaitor-ignore file."""
     host_id = _check_host_id(host_id)
     try:
         result = await asyncio.to_thread(add_ignore_pattern, host_id, req.pattern)
@@ -334,7 +334,7 @@ async def list_ignore_patterns_endpoint(host_id: str):
 
 @router.delete("/{host_id}/ignore")
 async def remove_ignore_pattern_endpoint(host_id: str, req: IgnoreRequest):
-    """Remove a pattern from the host's .gaitor-ignore file."""
+    """Remove a pattern from the host's .curaitor-ignore file."""
     host_id = _check_host_id(host_id)
     try:
         result = await asyncio.to_thread(remove_ignore_pattern, host_id, req.pattern)
@@ -388,11 +388,11 @@ async def export_host_profile(host_id: str):
         })
 
     timestamp = now.strftime("%Y%m%d%H%M%S")
-    filename = f"{host_id}_{timestamp}_gaitor_export.json"
+    filename = f"{host_id}_{timestamp}_curaitor_export.json"
 
     profile = {
-        "gaitor_profile_version": 1,
-        "gaitor_version": version,
+        "curaitor_profile_version": 1,
+        "curaitor_version": version,
         "host_id": host_id,
         "exported_at": now.isoformat(),
         "models": models,

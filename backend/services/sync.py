@@ -23,7 +23,7 @@ from .model_types import category_from_path
 
 logger = logging.getLogger(__name__)
 
-SIDECAR_SUFFIX = ".gaitor.json"
+SIDECAR_SUFFIX = ".curaitor.json"
 
 
 def classify_sync_error(exc: Exception) -> tuple[str, str]:
@@ -114,7 +114,7 @@ def validate_sync_readiness(
         try:
             host_model_dir.mkdir(parents=True, exist_ok=True)
             # Test write by creating and removing a temp file
-            probe = host_model_dir / ".gaitor_validate_probe"
+            probe = host_model_dir / ".curaitor_validate_probe"
             probe.write_text("ok")
             probe.unlink()
             results.append({
@@ -318,7 +318,7 @@ def check_host_health(path: Path) -> dict:
         result["message"] = f"Not accessible: {e}"
         return result
 
-    probe_dir = path / ".gaitor"
+    probe_dir = path / ".curaitor"
     probe = probe_dir / ".health_probe"
     try:
         probe_dir.mkdir(exist_ok=True)
@@ -756,11 +756,11 @@ def apply_rename_on_host(model_id: str, host_id: str) -> dict:
     raise ValueError(f"Model {model_id} not found on host {host_id}")
 
 
-IGNORE_FILENAME = ".gaitor-ignore"
+IGNORE_FILENAME = ".curaitor-ignore"
 
 
 def _load_ignore_patterns(host_path: Path) -> list[str]:
-    """Load ignore patterns from .gaitor-ignore file in host root."""
+    """Load ignore patterns from .curaitor-ignore file in host root."""
     ignore_file = host_path / IGNORE_FILENAME
     if not ignore_file.exists():
         return []
@@ -802,7 +802,7 @@ def _validate_ignore_pattern(pattern: str) -> str:
 
 
 def add_ignore_pattern(host_id: str, pattern: str) -> dict:
-    """Append a pattern to the host's .gaitor-ignore file."""
+    """Append a pattern to the host's .curaitor-ignore file."""
     validate_host_id(host_id)
     host_path = safe_resolve(config.HOSTS_ROOT, host_id)
     if not host_path.exists():
@@ -838,7 +838,7 @@ def get_ignore_patterns(host_id: str) -> list[str]:
 
 
 def remove_ignore_pattern(host_id: str, pattern: str) -> dict:
-    """Remove a pattern from the host's .gaitor-ignore file."""
+    """Remove a pattern from the host's .curaitor-ignore file."""
     validate_host_id(host_id)
     host_path = safe_resolve(config.HOSTS_ROOT, host_id)
     if not host_path.exists():
@@ -884,7 +884,7 @@ def delete_unmanaged_file(host_id: str, relative_path: str) -> dict:
 
 
 def scan_host(host_id: str) -> dict:
-    """Scan a host for model files that are not managed by gAItor sidecars."""
+    """Scan a host for model files that are not managed by curAItor sidecars."""
     validate_host_id(host_id)
     host_path = safe_resolve(config.HOSTS_ROOT, host_id)
     if not host_path.exists():

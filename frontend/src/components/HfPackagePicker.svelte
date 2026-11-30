@@ -273,7 +273,7 @@
         {/if}
 
         {#if error}<p class="mt-3 text-sm text-red-400" role="alert">{error}</p>{/if}
-        <button class="mt-4 rounded bg-green-600 px-4 py-2 text-sm text-white hover:bg-green-500 disabled:opacity-50" disabled={submitting} onclick={download}>
+        <button class="mt-4 rounded bg-jade px-4 py-2 text-sm text-ink hover:bg-jade-hover disabled:opacity-50" disabled={submitting} onclick={download}>
           {submitting ? 'Starting…' : `Download ${formatSize(review.download_bytes)}`}
         </button>
       </div>

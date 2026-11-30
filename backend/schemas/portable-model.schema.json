@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/lludlow/gaitor/schemas/portable-model-1.json",
+  "$id": "https://github.com/lludlow/curaitor/schemas/portable-model-1.json",
   "title": "Portable model metadata, version 1",
   "description": "Standalone sidecar (<complete-filename>.json) or package manifest (model.json). Unknown fields are allowed and must be preserved.",
   "type": "object",

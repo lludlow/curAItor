@@ -23,7 +23,7 @@
   <div class="mt-4 flex flex-wrap gap-3">
     <button class="rounded bg-gray-700 px-4 py-2 text-sm font-medium text-gray-200 hover:bg-gray-600 disabled:opacity-50" disabled={busy} onclick={() => run(true)}>{busy ? 'Scanning…' : 'Preview import'}</button>
     {#if result?.dry_run && result.imported > 0}
-      <button class="rounded bg-green-700 px-4 py-2 text-sm font-medium text-white hover:bg-green-600 disabled:opacity-50" disabled={busy} onclick={() => run(false)}>Import {result.imported} model files</button>
+      <button class="rounded bg-jade px-4 py-2 text-sm font-medium text-ink hover:bg-jade-hover disabled:opacity-50" disabled={busy} onclick={() => run(false)}>Import {result.imported} model files</button>
     {/if}
   </div>
   {#if result}

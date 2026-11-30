@@ -23,11 +23,11 @@ DOWNLOAD = 'https://civitai.com/api/download/models/20?fileId=30'
 
 def point_at(root: Path, monkeypatch):
     monkeypatch.setattr(config, 'LIBRARY_PATH', root)
-    for name, relative in {'METADATA_DIR': '.gaitor', 'MODELS_DIR': '.gaitor/models',
-                           'THUMBNAILS_DIR': '.gaitor/thumbnails', 'INDEX_FILE': '.gaitor/index.json',
-                           'CONFIG_FILE': '.gaitor/config.json', 'CATEGORIES_FILE': '.gaitor/categories.json'}.items():
+    for name, relative in {'METADATA_DIR': '.curaitor', 'MODELS_DIR': '.curaitor/models',
+                           'THUMBNAILS_DIR': '.curaitor/thumbnails', 'INDEX_FILE': '.curaitor/index.json',
+                           'CONFIG_FILE': '.curaitor/config.json', 'CATEGORIES_FILE': '.curaitor/categories.json'}.items():
         monkeypatch.setattr(metadata, name, root / relative)
-    monkeypatch.setattr(retrieval, 'THUMBNAILS_DIR', root / '.gaitor/thumbnails')
+    monkeypatch.setattr(retrieval, 'THUMBNAILS_DIR', root / '.curaitor/thumbnails')
 
 
 @pytest.fixture(autouse=True)
@@ -76,7 +76,7 @@ def put(root: Path, relative: str, data: bytes = b'weights') -> Path:
 
 
 def discard_catalog(root: Path):
-    shutil.rmtree(root / '.gaitor')
+    shutil.rmtree(root / '.curaitor')
     metadata.initialize_library()
     return portable_catalog.rebuild_catalog()
 
@@ -114,7 +114,7 @@ def test_civitai_download_survives_catalog_reset_and_library_move(source, monkey
     assert member['hashes']['sha256'] == DIGEST and member['verification']['status'] == 'verified'
     assert all(s['path'].startswith('model.safetensors.assets/') for s in doc['supporting'] if 'path' in s)
     assert (lib / 'loras/model.safetensors.assets/source/version.json').is_file()
-    assert not (lib / '.gaitor/supporting').exists()
+    assert not (lib / '.curaitor/supporting').exists()
 
     library.update_model_metadata(model.id, {'name': 'My LoRA', 'description': 'Mine', 'tags': ['personal']})
     discard_catalog(lib)
@@ -221,7 +221,7 @@ def test_invalid_foreign_future_duplicate_and_orphan_sidecars_are_reported(lib):
     shutil.copy(lib / 'loras/a.safetensors.json', lib / 'copy/a.safetensors.json')
     (lib / 'loras/gone.safetensors.json').write_text((lib / 'loras/a.safetensors.json').read_text()
                                                      .replace('"a.safetensors"', '"gone.safetensors"'))
-    snapshots = {p: p.read_bytes() for p in lib.rglob('*.json') if '.gaitor' not in p.parts}
+    snapshots = {p: p.read_bytes() for p in lib.rglob('*.json') if '.curaitor' not in p.parts}
 
     result = library.scan_library()
     kinds = {issue['type'] for issue in result['issues']}
@@ -327,14 +327,14 @@ def test_failed_publication_removes_the_bundle(source, monkeypatch, lib):
     with pytest.raises(OSError):
         asyncio.run(retrieval.download_model(DOWNLOAD, 'model.safetensors', 'loras', provider='civitai'))
     assert not [p for p in (lib / 'loras').iterdir()]
-    assert not list((lib / '.gaitor/transfers').iterdir())
+    assert not list((lib / '.curaitor/transfers').iterdir())
 
 
 # 12/17/19. Export of an existing catalog.
 def legacy_model(lib, relative='loras/old.safetensors', capture_text=None):
     put(lib, relative, PAYLOAD)
     model_id = '33333333-3333-4333-8333-333333333333'
-    gen = lib / '.gaitor/supporting' / model_id / 'gen1'
+    gen = lib / '.curaitor/supporting' / model_id / 'gen1'
     gen.mkdir(parents=True)
     (gen / 'version.json').write_text(capture_text or json.dumps({'id': 20}))
     (gen / 'preview.webp').write_bytes(b'RIFFimage')
@@ -345,9 +345,9 @@ def legacy_model(lib, relative='loras/old.safetensors', capture_text=None):
                           group_id='44444444-4444-4444-8444-444444444444',
                           preservation={'provider': 'civitai', 'usage': {'base_family': 'Fam'}, 'files': [
                               {'kind': 'metadata', 'label': 'Version', 'status': 'captured',
-                               'path': f'.gaitor/supporting/{model_id}/gen1/version.json'},
+                               'path': f'.curaitor/supporting/{model_id}/gen1/version.json'},
                               {'kind': 'preview', 'label': 'Preview', 'status': 'captured',
-                               'path': f'.gaitor/supporting/{model_id}/gen1/preview.webp'},
+                               'path': f'.curaitor/supporting/{model_id}/gen1/preview.webp'},
                               {'kind': 'license', 'label': 'License', 'status': 'unavailable', 'reason': 'None published'}]})
     metadata.save_model(model)
     metadata.rebuild_index()
@@ -361,13 +361,13 @@ def test_export_publishes_independent_records_without_moving_weights(lib):
     result = portable_catalog.export_catalog(dry_run=False)
     assert result['exported'] == 1 and not result['errors']
     assert (lib / 'loras/old.safetensors').read_bytes() == PAYLOAD
-    assert (lib / '.gaitor/supporting').is_dir()  # old assets left intact
+    assert (lib / '.curaitor/supporting').is_dir()  # old assets left intact
     doc = sidecar(lib, 'loras/old.safetensors')
     assert doc['extensions']['legacy_group_id'] == model.group_id
     assert {s['status'] for s in doc['supporting']} == {'available', 'unavailable'}
     assert (lib / 'loras/old.safetensors.assets/source/preview.webp').read_bytes() == b'RIFFimage'
 
-    shutil.rmtree(lib / '.gaitor')
+    shutil.rmtree(lib / '.curaitor')
     metadata.initialize_library()
     portable_catalog.rebuild_catalog()
     rebuilt = metadata.load_model(model.id)
@@ -381,7 +381,7 @@ def test_export_sanitizes_portable_copies_only(lib):
     secret = {'url': 'https://cdn.example.com/x.safetensors?X-Amz-Signature=abc&token=t0k&keep=1',
               'local': '/Users/someone/models/x.safetensors', 'Authorization': 'Bearer hunter2'}
     model = legacy_model(lib, capture_text=json.dumps(secret))
-    original = lib / '.gaitor/supporting' / model.id / 'gen1/version.json'
+    original = lib / '.curaitor/supporting' / model.id / 'gen1/version.json'
     portable_catalog.export_catalog(dry_run=False)
     copied = (lib / 'loras/old.safetensors.assets/source/version.json').read_text()
     for leaked in ('abc', 't0k', '/Users/someone', 'hunter2'):
@@ -442,7 +442,7 @@ def test_api_scan_reports_issues_and_reinitialize_imports_sidecars(lib):
     upload = client.post('/api/models/upload', data={'name': 'Test', 'category': 'loras'},
                          files={'file': ('x.safetensors', b'abc')}).json()
     assert client.put(f"/api/models/{upload['id']}", json={'name': 'Edited', 'notes': 'n'}).status_code == 200
-    shutil.rmtree(lib / '.gaitor')
+    shutil.rmtree(lib / '.curaitor')
     response = client.post('/api/library/initialize', json={})
     assert response.status_code == 200 and response.json()['portable']['imported'] == 1
     restored = client.get(f"/api/models/{upload['id']}").json()
@@ -545,7 +545,7 @@ def test_refresh_on_catalog_only_model_matches_a_download(source, monkeypatch, l
     assert model.description and 'guidance' in model.description.lower()
     assert model.source.download_url == DOWNLOAD and model.source.filename == 'model.safetensors'
     assert model.format == {'file_format': 'safetensors'}
-    assert model.thumbnail and (lib / '.gaitor' / model.thumbnail).is_file()
+    assert model.thumbnail and (lib / '.curaitor' / model.thumbnail).is_file()
     assert (lib / 'loras/sci-fi-environments.safetensors.assets/previews/thumbnail.webp').is_file()
     assert portable_catalog.current_verification(model) == 'verified'
 
@@ -604,7 +604,7 @@ def test_failure_after_adoption_rolls_the_adoption_back(source, monkeypatch, lib
     assert restored.portable is None and restored.preservation is None
     assert not (lib / 'loras/old.safetensors.json').exists()
     assert not (lib / 'loras/old.safetensors.assets').exists()
-    assert not list((lib / '.gaitor/transfers').iterdir())
+    assert not list((lib / '.curaitor/transfers').iterdir())
 
 
 def test_refresh_respects_cleared_format_and_deleted_thumbnail(source, monkeypatch, lib):

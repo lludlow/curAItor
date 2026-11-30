@@ -2,7 +2,7 @@
 
 A standalone payload ``<name>`` carries its durable metadata in ``<name>.json`` and
 optional supporting material in ``<name>.assets/``. The sidecar is authoritative;
-``.gaitor`` holds a catalog projection that can be rebuilt from sidecars alone.
+``.curaitor`` holds a catalog projection that can be rebuilt from sidecars alone.
 
 This module knows nothing about the catalog store. ``portable_catalog`` connects it
 to library operations.
@@ -452,7 +452,7 @@ def write_document(bundle: Bundle, doc: dict, expected_digest: str | None, *, cr
         if current.status in ("foreign", "invalid", "future", "unreadable"):
             raise PortableConflict(f"{path.name} is not writable portable metadata ({current.status}); it was left untouched")
         if current.digest != expected_digest:
-            raise StaleRevision(f"{path.name} changed outside gAItor; rescan the library to load it before editing")
+            raise StaleRevision(f"{path.name} changed outside curAItor; rescan the library to load it before editing")
     errors = validate_document(doc, bundle.anchor.name if bundle.kind == "file" else None)
     if errors:
         raise PortableError("Refusing to write invalid portable metadata: " + "; ".join(errors[:5]))
@@ -595,10 +595,10 @@ def _overlay_common(doc: dict, model, thumbnail_ref: str | None) -> None:
         extensions["legacy_group_id"] = model.group_id
     else:
         extensions.pop("legacy_group_id", None)
-    gaitor = dict(extensions.get("gaitor") or {})
-    gaitor.update(_drop_none({"created_at": model.created_at or None, "updated_at": model.updated_at or None,
+    curaitor = dict(extensions.get("curaitor") or {})
+    curaitor.update(_drop_none({"created_at": model.created_at or None, "updated_at": model.updated_at or None,
                               "preview_image": model.preview_image}))
-    extensions["gaitor"] = gaitor
+    extensions["curaitor"] = curaitor
     doc["extensions"] = extensions
 
 
@@ -710,7 +710,7 @@ def model_fields_from_document(doc: dict, relative_path: str) -> dict:
     """Catalog fields for ``ModelMetadata`` from a native document."""
     metadata = doc.get("metadata") or {}
     extensions = doc.get("extensions") or {}
-    gaitor = extensions.get("gaitor") or {}
+    curaitor = extensions.get("curaitor") or {}
     kind = doc.get("kind", "file")
     common = {
         "id": doc["id"],
@@ -724,9 +724,9 @@ def model_fields_from_document(doc: dict, relative_path: str) -> dict:
         "overrides": list(metadata.get("overrides") or []),
         "preservation": preservation_from_document(doc, reference_base(kind, relative_path)),
         "group_id": extensions.get("legacy_group_id"),
-        "preview_image": gaitor.get("preview_image"),
-        "created_at": gaitor.get("created_at") or "",
-        "updated_at": gaitor.get("updated_at") or "",
+        "preview_image": curaitor.get("preview_image"),
+        "created_at": curaitor.get("created_at") or "",
+        "updated_at": curaitor.get("updated_at") or "",
     }
     if kind == "package":
         source = primary_package_source(doc)

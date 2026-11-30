@@ -217,7 +217,7 @@ async def download_model(
         if os.path.lexists(existing):
             raise ValueError(f"File already exists: {existing.relative_to(config.LIBRARY_PATH)}")
 
-    # Stage everything under .gaitor/transfers (excluded from scans) until verified.
+    # Stage everything under .curaitor/transfers (excluded from scans) until verified.
     stage = transfers_dir() / catalog_id
     stage.mkdir()
     tmp_path = stage / "payload.part"

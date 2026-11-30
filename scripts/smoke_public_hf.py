@@ -13,12 +13,12 @@ from backend.services.sync import sync_model_to_host, get_sync_status
 
 async def main():
     config.HUGGINGFACE_TOKEN = ""  # Exercise anonymous public acquisition.
-    with tempfile.TemporaryDirectory(prefix='gaitor-live-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='curaitor-live-') as temporary:
         root = Path(temporary).resolve()
         config.LIBRARY_PATH = root / 'library'
         config.HOSTS_ROOT = root / 'hosts'
         (config.HOSTS_ROOT / 'smoke-gpu').mkdir(parents=True)
-        metadata.METADATA_DIR = config.LIBRARY_PATH / '.gaitor'
+        metadata.METADATA_DIR = config.LIBRARY_PATH / '.curaitor'
         metadata.MODELS_DIR = metadata.METADATA_DIR / 'models'
         metadata.THUMBNAILS_DIR = metadata.METADATA_DIR / 'thumbnails'
         metadata.INDEX_FILE = metadata.METADATA_DIR / 'index.json'

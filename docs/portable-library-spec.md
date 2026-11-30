@@ -9,8 +9,8 @@ Review disposition: [Council review](../code-review-2026-11-29.md).
 ## Purpose
 
 A model must remain identifiable and usable when its files are copied to another
-machine or the application's `.gaitor` directory is deleted. Model metadata lives
-beside its payload. `.gaitor` holds the application's catalog projection and
+machine or the application's `.curaitor` directory is deleted. Model metadata lives
+beside its payload. `.curaitor` holds the application's catalog projection and
 operational state, not the only copy of model information.
 
 The library is editable. Files can be renamed, moved, replaced, and removed.
@@ -356,7 +356,7 @@ per-file identities remain independent.
 ## Authority, scanning, and recovery
 
 1. A valid native sidecar/package manifest is authoritative for durable metadata.
-   `.gaitor` is a projection, never a competing metadata authority.
+   `.curaitor` is a projection, never a competing metadata authority.
 2. Scan reads metadata without hashing all weights or making network requests.
    It reports candidates, missing members, invalid manifests, and conflicts.
    Catalog import/rebuild materializes those records without fetching sources.
@@ -383,7 +383,7 @@ per-file identities remain independent.
 9. Custom category IDs survive in model metadata. Rebuild creates missing category
    definitions with fallback labels. Category presentation settings are separate.
 
-Deleting `.gaitor` must not lose cataloged model names, edits, source identities,
+Deleting `.curaitor` must not lose cataloged model names, edits, source identities,
 hash records, usage, supporting material, or package relationships. Host mount
 configuration, task progress, bookmarks without local payloads, and library UI
 preferences are outside this model-portability guarantee. They are operational or
@@ -393,7 +393,7 @@ library-level data and are not reconstructed from model files.
 
 ### Downloads and source refresh
 
-Stage acquisitions under `.gaitor/transfers/`, which scans exclude. Verify
+Stage acquisitions under `.curaitor/transfers/`, which scans exclude. Verify
 published hashes before marking acquisition complete. Publish a complete package
 with a same-filesystem directory rename. For standalone payload/sidecar/assets
 publication, first create `<complete-filename>.importing` at the destination,
@@ -463,7 +463,7 @@ the package ID and is labeled as that selection. Rescanning multiple copies with
 the same ID still uses the duplicate-ID conflict rule.
 
 Host transfer status belongs in host/application state, separate from portable
-model metadata. The existing `.{filename}.gaitor.json` host tracking files are
+model metadata. The existing `.{filename}.curaitor.json` host tracking files are
 legacy operational records; they do not replace portable sidecars. Replace or
 adapt that mechanism without dropping host sync detection during rollout.
 
@@ -481,7 +481,7 @@ defaults. Existing native metadata bypasses this initial-import precedence unles
 the user explicitly edits it. Never assign ownership by directory enumeration order.
 
 Existing catalogs need an explicit metadata export/adoption operation before their
-`.gaitor` directory can be discarded safely. It copies referenced supporting assets beside their models, sanitizes portable
+`.curaitor` directory can be discarded safely. It copies referenced supporting assets beside their models, sanitizes portable
 copies, and atomically publishes sidecars/manifests with rewritten references,
 and verifies referenced files exist before declaring export complete. It neither
 relocates weights nor requires old archive manifests. Existing native metadata
@@ -494,7 +494,7 @@ catalogs or retain historical capture generations.
 Implementation should add JSON Schema validation and shared read/write/path helpers,
 then connect acquisition, catalog import, metadata edits/refresh, package handling,
 and host sync. Update the current README and architecture instructions when the
-behavior ships; their `.gaitor`-only storage description remains current until then.
+behavior ships; their `.curaitor`-only storage description remains current until then.
 Retire the abandoned offline layout migration rather than making it a prerequisite.
 
 Deliver in three increments, each keeping existing library behavior usable:
@@ -519,7 +519,7 @@ is separate and must not delete an actual library as part of an automated test.
 1. A safetensors file, GGUF file, and another supported format each round-trip
    through their complete-filename sidecars. Same-stem files remain distinct.
 2. Download the exact Civitai test version, store IDs and published/local SHA-256,
-   edit its name/description/tags, delete test `.gaitor`, and import again. All
+   edit its name/description/tags, delete test `.curaitor`, and import again. All
    identity, edits, usage, and supporting references return; refresh succeeds.
 3. Move that complete standalone bundle to a different library root. Import and
    refresh work without any original absolute path or network access during scan.

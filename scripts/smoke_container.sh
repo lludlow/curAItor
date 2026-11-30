@@ -7,7 +7,7 @@ container_id=''
 cleanup() {
   if [[ -n "$container_id" ]]; then
     docker logs "$container_id" || true
-    docker exec --user 99:100 "$container_id" chmod -R a+rwX /library/.gaitor || true
+    docker exec --user 99:100 "$container_id" chmod -R a+rwX /library/.curaitor || true
     docker rm -f "$container_id" >/dev/null || true
   fi
   rm -rf "$smoke_dir"
@@ -43,7 +43,7 @@ import sys
 root = pathlib.Path(sys.argv[1])
 assert '<html' in (root / 'index.html').read_text().lower(), 'Frontend HTML was not served'
 assert json.loads((root / 'status.json').read_text())['initialized'] is True
-assert (root / 'library/.gaitor/config.json').is_file()
+assert (root / 'library/.curaitor/config.json').is_file()
 print('Container health, frontend, and initialized-library API checks passed')
 PY
 docker exec "$container_id" sh -c 'test "$(id -u appuser)" = 99 && test "$(id -g appuser)" = 100'

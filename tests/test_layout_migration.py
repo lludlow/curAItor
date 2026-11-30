@@ -9,7 +9,7 @@ from backend.migrate_layout import make_plan, apply_plan, rollback_plan
 
 
 def build_library(root, ids=('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',)):
-    metadata = root / '.gaitor/models'
+    metadata = root / '.curaitor/models'
     metadata.mkdir(parents=True)
     models = []
     for index, model_id in enumerate(ids):
@@ -41,7 +41,7 @@ def build_library(root, ids=('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',)):
                  'archive_snapshot': manifest, 'archive_manifest_path': str((entry / 'archive.json').relative_to(root))}
         (metadata / (model_id + '.json')).write_text(json.dumps(model))
         models.append(model)
-    (root / '.gaitor/index.json').write_text(json.dumps(models))
+    (root / '.curaitor/index.json').write_text(json.dumps(models))
     return models
 
 
@@ -60,7 +60,7 @@ def test_migration_and_rollback_preserve_every_original_byte(tmp_path):
     plan = make_plan(tmp_path, 'test')
     result = apply_plan(tmp_path, plan)
     assert result['status'] == 'complete'
-    current = json.loads((tmp_path / '.gaitor/models' / (original['id'] + '.json')).read_text())
+    current = json.loads((tmp_path / '.curaitor/models' / (original['id'] + '.json')).read_text())
     for field in ('id', 'name', 'description', 'tags', 'category', 'source', 'archive_snapshot'):
         assert current[field] == original[field]
     assert current['relative_path'] == 'vae/model.safetensors'
@@ -130,7 +130,7 @@ def test_rollback_refuses_to_overwrite_later_personal_edits(tmp_path):
     original = build_library(tmp_path)[0]
     plan = make_plan(tmp_path, 'test')
     apply_plan(tmp_path, plan)
-    catalog = tmp_path / '.gaitor/models' / (original['id'] + '.json')
+    catalog = tmp_path / '.curaitor/models' / (original['id'] + '.json')
     edited = json.loads(catalog.read_text())
     edited['description'] = 'New notes after migration'
     catalog.write_text(json.dumps(edited))
@@ -161,7 +161,7 @@ def test_tampered_plan_is_rejected_before_any_backup_or_move(tmp_path):
     with pytest.raises(ValueError, match='unsafe migration plan'):
         apply_plan(tmp_path, plan)
     assert (tmp_path / original['relative_path']).exists()
-    assert not (tmp_path / '.gaitor/migrations').exists()
+    assert not (tmp_path / '.curaitor/migrations').exists()
 
 
 def test_independent_audit_checks_new_layout_and_existing_download(tmp_path):
@@ -175,8 +175,8 @@ def test_independent_audit_checks_new_layout_and_existing_download(tmp_path):
     new_payload.write_bytes(b'Already downloaded')
     current = {'id': 'cccccccc-cccc-cccc-cccc-cccccccccccc', 'name': 'New model', 'category': 'loras',
                'relative_path': 'loras/new.safetensors', 'hash': {'sha256': hashlib.sha256(new_payload.read_bytes()).hexdigest()}}
-    (tmp_path / '.gaitor/models' / (current['id'] + '.json')).write_text(json.dumps(current))
-    (tmp_path / '.gaitor/index.json').write_text(json.dumps(models + [current]))
+    (tmp_path / '.curaitor/models' / (current['id'] + '.json')).write_text(json.dumps(current))
+    (tmp_path / '.curaitor/index.json').write_text(json.dumps(models + [current]))
     plan = make_plan(tmp_path, 'test')
     apply_plan(tmp_path, plan)
     report = verify(tmp_path, plan)

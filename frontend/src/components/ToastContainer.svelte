@@ -85,7 +85,7 @@
                 </div>
                 <div class="w-full bg-gray-700 rounded-full h-1.5">
                   <div
-                    class="bg-green-500 h-1.5 rounded-full transition-all duration-500"
+                    class="bg-jade h-1.5 rounded-full transition-all duration-500"
                     style="width: {toast.progress}%"
                   ></div>
                 </div>

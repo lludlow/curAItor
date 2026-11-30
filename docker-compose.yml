@@ -1,8 +1,8 @@
 services:
-  gaitor:
+  curaitor:
     build: .
-    image: gaitor:local
-    container_name: gaitor
+    image: curaitor:local
+    container_name: curaitor
     environment:
       - PUID=1000
       - PGID=1000

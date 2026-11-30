@@ -19,13 +19,14 @@
   function usageColor(percent) {
     if (percent > 90) return 'bg-red-500';
     if (percent > 75) return 'bg-yellow-500';
-    return 'bg-green-500';
+    return 'bg-jade';
   }
 
   const PIE_COLORS = [
-    '#22c55e', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444',
-    '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#6366f1',
-    '#14b8a6', '#e879f9', '#facc15', '#fb923c', '#818cf8',
+    // Muted categorical hues tuned to sit beside jade and brass on evergreen.
+    '#83B39A', '#C4A46A', '#7FA3C4', '#C98A78', '#A898C8',
+    '#5E9C8A', '#D9C38F', '#B57F9A', '#8FB4B0', '#9DAA6E',
+    '#6E8FB0', '#C7A0B4', '#B3916A', '#78A884', '#96A59C',
   ];
 
   const OTHER_THRESHOLD = 2; // categories below this % are grouped into "Other"
@@ -180,7 +181,7 @@
                     <path
                       d={describeArc(80, 80, 70, slice.startAngle, slice.startAngle + slice.sliceAngle)}
                       fill={slice.color}
-                      stroke="#1f2937"
+                      stroke="#223530"
                       stroke-width="1"
                     />
                   {/each}
@@ -248,7 +249,7 @@
           </div>
           <a
             href={api.getExportUrl()}
-            download="gaitor-export.json"
+            download="curaitor-export.json"
             class="px-4 py-2 text-sm rounded bg-gray-700 hover:bg-gray-600 text-gray-200 transition-colors"
           >
             Export JSON
@@ -261,7 +262,7 @@
     <section class="mb-8 pt-4 border-t border-gray-700">
       <div class="flex items-center justify-between text-sm">
         <div>
-          <span class="text-gray-400">gAItor</span>
+          <span class="text-gray-400">curAItor</span>
           <span class="text-gray-600 ml-1">v{version?.version || '?'}</span>
         </div>
         {#if version?.update_available}
