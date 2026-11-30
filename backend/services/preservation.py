@@ -20,6 +20,7 @@ from .. import config
 from ..utils import get_now, to_iso, safe_resolve, sanitize_filename
 from . import metadata
 from .descriptions import _prose
+from .civitai import is_civitai_url
 
 MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 MAX_PREVIEWS = 20
@@ -28,7 +29,7 @@ MAX_PREVIEWS = 20
 def validate_public_url(url: str) -> None:
     parsed = urlsplit(url)
     hostname = parsed.hostname or ''
-    allowed = ('civitai.com', 'huggingface.co', 'hf.co', 'github.com', 'githubusercontent.com',
+    allowed = ('civitai.com', 'civitai.red', 'civitai.green', 'huggingface.co', 'hf.co', 'github.com', 'githubusercontent.com',
                'xethub.hf.co')
     if (parsed.scheme != 'https' or parsed.username or parsed.password or parsed.port not in (None, 443)
             or not any(hostname == host or hostname.endswith('.' + host) for host in allowed)):
@@ -48,6 +49,7 @@ async def fetch_document(url: str, provider: str | None = None) -> bytes:
             if provider == 'huggingface' and hostname == 'huggingface.co' and config.HUGGINGFACE_TOKEN:
                 headers['Authorization'] = 'Bearer ' + config.HUGGINGFACE_TOKEN
             elif provider == 'civitai' and hostname == 'civitai.com' and config.CIVITAI_API_KEY:
+                # The key is issued for civitai.com only; mirror hosts get content requests without it.
                 headers['Authorization'] = 'Bearer ' + config.CIVITAI_API_KEY
             async with client.stream('GET', url, headers=headers) as response:
                 if response.is_redirect:
@@ -382,6 +384,8 @@ async def refresh_material(model_id: str):
     original_stat = payload.stat()
     local_hash = await asyncio.to_thread(_file_hash, payload)
     provider = model.source.provider
+    if provider in (None, 'manual', 'url') and is_civitai_url(model.source.url):
+        provider = 'civitai'  # source URL saved before civitai.red/.green were recognised
     published = None
     if provider == 'civitai':
         if model.source.version_id:

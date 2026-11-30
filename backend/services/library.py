@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from .. import config
+from .civitai import is_civitai_url
 from .model_types import category_from_path, find_archive_manifest
 from ..utils import get_now, to_iso, safe_resolve, sanitize_filename
 from ..schemas.model import ModelMetadata, ModelSource
@@ -383,7 +384,7 @@ def update_model_metadata(
             if new_url:
                 if "huggingface.co" in new_url or "hf.co" in new_url:
                     model.source.provider = "huggingface"
-                elif "civitai.com" in new_url:
+                elif is_civitai_url(new_url):
                     model.source.provider = "civitai"
                 elif not model.source.provider or model.source.provider == "manual":
                     model.source.provider = None

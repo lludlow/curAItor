@@ -9,12 +9,12 @@ A self-hosted preservation library for local AI models. curAItor keeps a **libra
 material, and syncs selected files to one or more **hosts** (inferencing machines).
 
 <p align="center">
-  <img src="docs/screenshot_1.png" alt="Library view" width="49%" />
-  <img src="docs/screenshot_3.png" alt="Model detail and sync" width="49%" />
+  <img src="docs/screenshot_1.png" alt="Library filtered to diffusion models" width="49%" />
+  <img src="docs/screenshot_3.png" alt="Sci-fi Environments model details" width="49%" />
 </p>
 <p align="center">
-  <img src="docs/screenshot_2.png" alt="Scan and catalog" width="49%" />
-  <img src="docs/screenshot_4.png" alt="Settings" width="49%" />
+  <img src="docs/screenshot_2.png" alt="Preserved source material and verification" width="49%" />
+  <img src="docs/screenshot_4.png" alt="Portable metadata and archive import settings" width="49%" />
 </p>
 
 ## Origins

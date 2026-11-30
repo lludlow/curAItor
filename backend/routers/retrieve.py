@@ -73,6 +73,8 @@ async def resolve_url_endpoint(req: ResolveRequest):
         return result
     except HTTPException:
         raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"Failed to resolve URL: {e}")
         raise HTTPException(status_code=502, detail="Failed to resolve URL")

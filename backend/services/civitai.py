@@ -13,6 +13,21 @@ from .. import config
 logger = logging.getLogger(__name__)
 
 CIVITAI_API_BASE = "https://civitai.com/api/v1"
+# civitai.red (adult) and civitai.green (SFW) are front ends over the same model
+# and version IDs; all API and download calls still go to civitai.com.
+CIVITAI_HOSTS = frozenset({"civitai.com", "civitai.red", "civitai.green"})
+
+
+def is_civitai_host(hostname: str | None) -> bool:
+    hostname = (hostname or "").lower()
+    return hostname in CIVITAI_HOSTS or any(hostname == "www." + host for host in CIVITAI_HOSTS)
+
+
+def is_civitai_url(url: str | None) -> bool:
+    try:
+        return is_civitai_host(urlsplit((url or "").strip()).hostname)
+    except ValueError:
+        return False
 
 _client: httpx.AsyncClient | None = None
 _client_key: str | None = None
@@ -39,7 +54,7 @@ def _get_headers() -> dict:
 
 def parse_civitai_url(url: str) -> Optional[dict]:
     parsed = urlsplit(url.strip())
-    if (parsed.scheme != "https" or parsed.hostname != "civitai.com"
+    if (parsed.scheme != "https" or not is_civitai_host(parsed.hostname)
             or parsed.port not in (None, 443) or parsed.username or parsed.password):
         return None
     query = parse_qs(parsed.query)
@@ -52,9 +67,18 @@ def parse_civitai_url(url: str) -> Optional[dict]:
             "file_id": query.get("fileId", [None])[0]}
 
 
+def _raise_for_status(response: httpx.Response) -> None:
+    # Civitai hides adult (civitai.red) models from anonymous API calls, so a
+    # keyless 401/403/404 most likely means "needs a key", not "does not exist".
+    if response.status_code in (401, 403, 404) and not config.CIVITAI_API_KEY:
+        raise ValueError("Civitai did not return this model without an API key. Adult (civitai.red) "
+                         "models require one: set CIVITAI_API_KEY and restart curAItor, then try again.")
+    response.raise_for_status()
+
+
 async def get_model_raw(model_id: str) -> dict:
     response = await _get_client().get(f"{CIVITAI_API_BASE}/models/{model_id}", headers=_get_headers())
-    response.raise_for_status()
+    _raise_for_status(response)
     data = response.json()
     if str(data.get("id")) != str(model_id):
         raise ValueError("Civitai returned a different model")
@@ -63,7 +87,7 @@ async def get_model_raw(model_id: str) -> dict:
 
 async def get_version_raw(version_id: str) -> dict:
     response = await _get_client().get(f"{CIVITAI_API_BASE}/model-versions/{version_id}", headers=_get_headers())
-    response.raise_for_status()
+    _raise_for_status(response)
     data = response.json()
     if str(data.get("id")) != str(version_id):
         raise ValueError("Civitai returned a different version")

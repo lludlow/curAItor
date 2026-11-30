@@ -100,6 +100,26 @@ def test_civitai_urls_are_authority_checked(url):
     assert civitai.parse_civitai_url(url) is None
 
 
+@pytest.mark.parametrize('host', ['civitai.red', 'civitai.green', 'www.civitai.com'])
+def test_civitai_mirror_hosts_are_civitai_sources(host):
+    url = f'https://{host}/models/10?modelVersionId=20'
+    assert civitai.parse_civitai_url(url) == {'model_id': '10', 'version_id': '20', 'file_id': None}
+    assert retrieval.detect_provider(url) == 'civitai'
+    assert civitai.parse_civitai_url(f'https://{host}.evil.test/models/10') is None
+
+
+@pytest.mark.parametrize('status', [401, 403, 404])
+def test_keyless_civitai_rejection_explains_the_api_key(monkeypatch, status):
+    monkeypatch.setattr(civitai, '_client', None)
+    install_transport(monkeypatch, lambda request: httpx.Response(status))
+    with pytest.raises(ValueError, match='CIVITAI_API_KEY'):
+        asyncio.run(civitai.get_version_raw('20'))
+    monkeypatch.setattr(config, 'CIVITAI_API_KEY', 'test-secret')
+    monkeypatch.setattr(civitai, '_client', None)
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(civitai.get_version_raw('20'))
+
+
 def test_no_trigger_needed_is_distinct_from_no_information(source):
     model, version = source
     assert preservation.civitai_usage(model, version)['activation']['status'] == 'not-published'
@@ -195,6 +215,22 @@ def test_credentials_are_not_forwarded_to_preview_redirect_host(monkeypatch):
     monkeypatch.setattr(preservation, 'validate_public_url', lambda url: None)
     assert asyncio.run(preservation.fetch_document('https://civitai.com/image', 'civitai')) == b'public image bytes'
     assert seen == [('civitai.com', 'Bearer test-secret'), ('image.civitai.com', None)]
+
+
+@pytest.mark.parametrize('mirror', ['civitai.red', 'civitai.green', 'www.civitai.com'])
+def test_civitai_key_stays_on_issuing_origin(monkeypatch, mirror):
+    monkeypatch.setattr(config, 'CIVITAI_API_KEY', 'test-secret')
+    seen = []
+    def respond(request):
+        seen.append((request.url.host, request.headers.get('Authorization')))
+        if request.url.host == 'civitai.com':
+            return httpx.Response(302, headers={'Location': f'https://{mirror}/workflow.json'})
+        return httpx.Response(200, content=b'mirror bytes')
+    install_transport(monkeypatch, respond)
+    monkeypatch.setattr(preservation, 'validate_public_url', lambda url: None)
+    assert asyncio.run(preservation.fetch_document('https://civitai.com/workflow', 'civitai')) == b'mirror bytes'
+    assert asyncio.run(preservation.fetch_document(f'https://{mirror}/preview.png', 'civitai')) == b'mirror bytes'
+    assert seen == [('civitai.com', 'Bearer test-secret'), (mirror, None), (mirror, None)]
 
 
 def test_redirect_to_private_host_is_rejected(monkeypatch):
