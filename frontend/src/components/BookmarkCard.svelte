@@ -1,6 +1,6 @@
 <script>
   import { api } from '../lib/api.js';
-  import defaultThumb from '../assets/default-thumb.webp';
+  import defaultThumb from '../assets/default-thumb.svg';
 
   let { bookmark, onSelect } = $props();
 
@@ -27,7 +27,7 @@
     </div>
   {:else}
     <div class="w-full h-40 bg-gray-900/50 flex items-center justify-center">
-      <img src={defaultThumb} alt={bookmark.name} class="max-w-full max-h-40 object-contain opacity-30" />
+      <img src={defaultThumb} alt={bookmark.name} class="max-w-full max-h-24 object-contain opacity-60" />
     </div>
   {/if}
   <div class="p-4">

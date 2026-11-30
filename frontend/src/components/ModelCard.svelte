@@ -1,7 +1,7 @@
 <script>
   import { modelFileType } from '../lib/utils.js';
   import { api } from '../lib/api.js';
-  import defaultThumb from '../assets/default-thumb.webp';
+  import defaultThumb from '../assets/default-thumb.svg';
 
   let { model, formatSize, onSelect, isDuplicate, hostMode, hostCount } = $props();
 
@@ -29,7 +29,7 @@
     </div>
   {:else}
     <div class="w-full h-40 bg-gray-900/50 flex items-center justify-center">
-      <img src={defaultThumb} alt={model.name} class="max-w-full max-h-40 object-contain" />
+      <img src={defaultThumb} alt="" class="max-w-full max-h-24 object-contain" />
     </div>
   {/if}
   <div class="p-4">
