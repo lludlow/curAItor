@@ -217,6 +217,22 @@ def test_credentials_are_not_forwarded_to_preview_redirect_host(monkeypatch):
     assert seen == [('civitai.com', 'Bearer test-secret'), ('image.civitai.com', None)]
 
 
+@pytest.mark.parametrize('mirror', ['civitai.red', 'civitai.green', 'www.civitai.com'])
+def test_civitai_key_stays_on_issuing_origin(monkeypatch, mirror):
+    monkeypatch.setattr(config, 'CIVITAI_API_KEY', 'test-secret')
+    seen = []
+    def respond(request):
+        seen.append((request.url.host, request.headers.get('Authorization')))
+        if request.url.host == 'civitai.com':
+            return httpx.Response(302, headers={'Location': f'https://{mirror}/workflow.json'})
+        return httpx.Response(200, content=b'mirror bytes')
+    install_transport(monkeypatch, respond)
+    monkeypatch.setattr(preservation, 'validate_public_url', lambda url: None)
+    assert asyncio.run(preservation.fetch_document('https://civitai.com/workflow', 'civitai')) == b'mirror bytes'
+    assert asyncio.run(preservation.fetch_document(f'https://{mirror}/preview.png', 'civitai')) == b'mirror bytes'
+    assert seen == [('civitai.com', 'Bearer test-secret'), (mirror, None), (mirror, None)]
+
+
 def test_redirect_to_private_host_is_rejected(monkeypatch):
     seen = []
     def validate(url):

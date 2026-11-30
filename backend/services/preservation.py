@@ -20,7 +20,7 @@ from .. import config
 from ..utils import get_now, to_iso, safe_resolve, sanitize_filename
 from . import metadata
 from .descriptions import _prose
-from .civitai import is_civitai_host, is_civitai_url
+from .civitai import is_civitai_url
 
 MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 MAX_PREVIEWS = 20
@@ -48,7 +48,8 @@ async def fetch_document(url: str, provider: str | None = None) -> bytes:
             headers = {}
             if provider == 'huggingface' and hostname == 'huggingface.co' and config.HUGGINGFACE_TOKEN:
                 headers['Authorization'] = 'Bearer ' + config.HUGGINGFACE_TOKEN
-            elif provider == 'civitai' and is_civitai_host(hostname) and config.CIVITAI_API_KEY:
+            elif provider == 'civitai' and hostname == 'civitai.com' and config.CIVITAI_API_KEY:
+                # The key is issued for civitai.com only; mirror hosts get content requests without it.
                 headers['Authorization'] = 'Bearer ' + config.CIVITAI_API_KEY
             async with client.stream('GET', url, headers=headers) as response:
                 if response.is_redirect:
