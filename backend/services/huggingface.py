@@ -3,6 +3,7 @@ HuggingFace integration - browse repos, resolve files, download models.
 """
 import logging
 import re
+from urllib.parse import quote, unquote, urlsplit
 from typing import Optional
 
 import httpx
@@ -37,37 +38,45 @@ def _get_headers() -> dict:
 
 
 def parse_hf_url(url: str) -> Optional[dict]:
-    """Parse a HuggingFace URL into repo_id and optional filename.
+    """Parse an official HF model URL, retaining its requested revision."""
+    parsed = urlsplit(url.strip())
+    if (parsed.scheme != "https" or parsed.hostname != "huggingface.co"
+            or parsed.port not in (None, 443) or parsed.username or parsed.password):
+        return None
+    parts = parsed.path.strip("/").split("/")
+    if len(parts) < 2 or not all(parts[:2]):
+        return None
+    result = {"repo_id": "/".join(parts[:2]), "revision": "main", "filename": None}
+    if len(parts) > 2:
+        if parts[2] not in ("blob", "resolve", "tree") or len(parts) < 4 or not parts[3]:
+            return None
+        result["revision"] = unquote(parts[3])
+        if parts[2] != "tree":
+            if len(parts) < 5:
+                return None
+            result["filename"] = unquote("/".join(parts[4:]))
+    return result
 
-    Supports:
-      https://huggingface.co/user/repo
-      https://huggingface.co/user/repo/blob/main/file.safetensors
-      https://huggingface.co/user/repo/resolve/main/file.safetensors
-    """
-    patterns = [
-        r"huggingface\.co/([^/]+/[^/]+)/(?:blob|resolve)/[^/]+/(.+)",
-        r"huggingface\.co/([^/]+/[^/]+?)(?:/tree.*)?$",
-    ]
-    for pattern in patterns:
-        m = re.search(pattern, url.strip())
-        if m:
-            repo_id = m.group(1)
-            filename = m.group(2) if m.lastindex >= 2 else None
-            return {"repo_id": repo_id, "filename": filename}
-    return None
+
+def _full_commit(value: str) -> str:
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", value or ""):
+        raise ValueError("Hugging Face did not return a full commit SHA")
+    return value.lower()
 
 
-async def get_repo_info(repo_id: str) -> dict:
+async def get_repo_info(repo_id: str, revision: str = "main") -> dict:
     """Fetch repository metadata from HuggingFace."""
     client = _get_client()
     resp = await client.get(
-        f"{HF_API_BASE}/models/{repo_id}",
+        f"{HF_API_BASE}/models/{repo_id}/revision/{quote(revision, safe='')}",
         headers=_get_headers(),
     )
     resp.raise_for_status()
     data = resp.json()
     return {
+        "raw": data,
         "repo_id": data.get("modelId", repo_id),
+        "commit": _full_commit(data.get("sha")),
         "author": data.get("author", ""),
         "description": data.get("description", ""),
         "tags": data.get("tags", []),
@@ -79,17 +88,18 @@ async def get_repo_info(repo_id: str) -> dict:
     }
 
 
-async def list_repo_files(repo_id: str) -> list[dict]:
+async def list_repo_files(repo_id: str, revision: str = "main") -> list[dict]:
     """List files in a HuggingFace repo, filtered to model-relevant extensions."""
     client = _get_client()
     resp = await client.get(
-        f"{HF_API_BASE}/models/{repo_id}",
+        f"{HF_API_BASE}/models/{repo_id}/revision/{quote(revision, safe='')}",
         params={"blobs": True},
         headers=_get_headers(),
     )
     resp.raise_for_status()
     data = resp.json()
 
+    commit = _full_commit(data.get("sha"))
     siblings = data.get("siblings", [])
     files = []
     for s in siblings:
@@ -102,15 +112,17 @@ async def list_repo_files(repo_id: str) -> list[dict]:
             "size": size,
             "extension": ext,
             "is_model": is_model,
-            "download_url": f"https://huggingface.co/{repo_id}/resolve/main/{fname}",
+            "download_url": get_download_url(repo_id, fname, commit),
+            "commit": commit,
+            "sha256": (s.get("lfs") or {}).get("sha256"),
         })
 
     return files
 
 
-def get_download_url(repo_id: str, filename: str) -> str:
+def get_download_url(repo_id: str, filename: str, commit: str) -> str:
     """Build the direct download URL for a file."""
-    return f"https://huggingface.co/{repo_id}/resolve/main/{filename}"
+    return f"https://huggingface.co/{repo_id}/resolve/{_full_commit(commit)}/{quote(filename, safe='/')}"
 
 
 async def search_models(query: str, limit: int = 20) -> list[dict]:

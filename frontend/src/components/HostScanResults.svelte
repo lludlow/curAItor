@@ -66,7 +66,7 @@
     <div class="flex items-center gap-2">
       {#if highConfidenceCount > 0}
         <button
-          class="px-3 py-1 text-sm rounded bg-green-600 hover:bg-green-500 text-white disabled:opacity-50"
+          class="px-3 py-1 text-sm rounded bg-jade hover:bg-jade-hover text-ink disabled:opacity-50"
           onclick={handleBulkLink}
           disabled={linking._bulk}
         >
@@ -108,7 +108,7 @@
                 </p>
               </div>
               <button
-                class="px-3 py-1 text-xs rounded bg-green-600 hover:bg-green-500 text-white disabled:opacity-50"
+                class="px-3 py-1 text-xs rounded bg-jade hover:bg-jade-hover text-ink disabled:opacity-50"
                 onclick={() => handleLink(item.relative_path, item.match.library_model_id)}
                 disabled={linking[item.relative_path]}
                 title="Hash will be verified during linking"

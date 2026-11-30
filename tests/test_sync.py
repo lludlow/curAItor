@@ -140,6 +140,21 @@ class TestSyncModel:
         assert data["library_model_id"] == sample_model.id
         assert data["current_filename"] == "sdxl.safetensors"
 
+    def test_sync_refuses_to_overwrite_an_unmanaged_host_file(self, sample_model, host_path):
+        existing = host_path / "checkpoints" / "sdxl.safetensors"
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(b"someone else's weights")
+        with pytest.raises(ValueError, match="not managed by curAItor"):
+            sync_model_to_host(sample_model.id, "test-gpu")
+        assert existing.read_bytes() == b"someone else's weights"
+        assert not (host_path / "checkpoints" / f".sdxl.safetensors{SIDECAR_SUFFIX}").exists()
+
+    def test_resync_over_its_own_managed_copy_is_allowed(self, sample_model, host_path):
+        sync_model_to_host(sample_model.id, "test-gpu")
+        (host_path / "checkpoints" / "sdxl.safetensors").write_bytes(b"stale")
+        sync_model_to_host(sample_model.id, "test-gpu")
+        assert (host_path / "checkpoints" / "sdxl.safetensors").stat().st_size == 1000
+
     def test_sync_updates_timestamp(self, sample_model, host_path):
         sync_model_to_host(sample_model.id, "test-gpu")
         updated = load_model(sample_model.id)
@@ -554,7 +569,7 @@ class TestHostProfileExport:
         resp = client.get("/api/hosts/test-gpu/profile/export")
         assert resp.status_code == 200
         data = resp.json()
-        assert data["gaitor_profile_version"] == 1
+        assert data["curaitor_profile_version"] == 1
         assert data["host_id"] == "test-gpu"
         assert data["models"] == []
         assert isinstance(data["ignore_patterns"], list)
@@ -579,7 +594,7 @@ class TestHostProfileExport:
     def test_export_has_content_disposition(self, client, host_path):
         resp = client.get("/api/hosts/test-gpu/profile/export")
         cd = resp.headers.get("content-disposition", "")
-        assert "gaitor_export.json" in cd
+        assert "curaitor_export.json" in cd
         assert "test-gpu" in cd
 
     def test_export_invalid_host(self, client):
@@ -592,7 +607,7 @@ class TestHostProfilePreview:
 
     def test_preview_all_available(self, client, sample_model, host_path):
         profile = {
-            "gaitor_profile_version": 1,
+            "curaitor_profile_version": 1,
             "host_id": "old-gpu",
             "models": [{"library_model_id": sample_model.id, "library_name": "SDXL Base", "library_relative_path": "checkpoints/sdxl.safetensors"}],
             "ignore_patterns": ["*.log"],
@@ -609,7 +624,7 @@ class TestHostProfilePreview:
     def test_preview_already_synced(self, client, sample_model, host_path):
         sync_model_to_host(sample_model.id, "test-gpu")
         profile = {
-            "gaitor_profile_version": 1,
+            "curaitor_profile_version": 1,
             "models": [{"library_model_id": sample_model.id, "library_name": "SDXL Base", "library_relative_path": "checkpoints/sdxl.safetensors"}],
             "ignore_patterns": [],
         }
@@ -624,7 +639,7 @@ class TestHostProfilePreview:
         import uuid
         fake_id = str(uuid.uuid4())
         profile = {
-            "gaitor_profile_version": 1,
+            "curaitor_profile_version": 1,
             "models": [{"library_model_id": fake_id, "library_name": "Gone Model", "library_relative_path": "gone/model.safetensors"}],
             "ignore_patterns": [],
         }
@@ -637,7 +652,7 @@ class TestHostProfilePreview:
 
     def test_preview_includes_ignore_patterns(self, client, host_path, setup_library):
         profile = {
-            "gaitor_profile_version": 1,
+            "curaitor_profile_version": 1,
             "models": [],
             "ignore_patterns": ["*.tmp", "*.log"],
         }
@@ -885,3 +900,61 @@ class TestSyncIntegrity:
         with pytest.raises(ValueError, match="not found"):
             remove_from_host("abc-123", "test-gpu")
         assert secret.exists(), "traversal sidecar must not delete files outside its dir"
+
+
+class TestHostLayouts:
+    def test_mapping_sync_status_and_relocation(self, sample_model, host_path):
+        from backend.services.host_layouts import save_layout
+        save_layout("test-gpu", {"checkpoints": "ComfyUI/models/checkpoints"})
+        sync_model_to_host(sample_model.id, "test-gpu")
+        dest = host_path / "ComfyUI/models/checkpoints/sdxl.safetensors"
+        assert dest.read_bytes() == b"model-data" * 100
+        assert get_sync_status("test-gpu")[0]["status"] == "synced"
+        from backend.services.sync import get_model_host_status
+        assert get_model_host_status(sample_model.id)[0]["status"] == "synced"
+        save_layout("test-gpu", {"checkpoints": "models/checkpoints"})
+        assert get_sync_status("test-gpu")[0]["status"] == "outdated"
+        sync_model_to_host(sample_model.id, "test-gpu")
+        assert not dest.exists()
+        assert (host_path / "models/checkpoints/sdxl.safetensors").is_file()
+        assert get_sync_status("test-gpu")[0]["status"] == "synced"
+
+    @pytest.mark.parametrize("path", ["../escape", "/absolute", "a/../../escape", ".curaitor/models", "a\\b"])
+    def test_rejects_unsafe_destinations(self, host_path, path):
+        from backend.services.host_layouts import save_layout
+        with pytest.raises(ValueError):
+            save_layout("test-gpu", {"checkpoints": path})
+
+    def test_rejects_symlink_escape(self, host_path, tmp_path):
+        from backend.services.host_layouts import save_layout
+        (host_path / "escape").symlink_to(tmp_path)
+        with pytest.raises(ValueError):
+            save_layout("test-gpu", {"checkpoints": "escape/models"})
+
+    def test_collision_does_not_overwrite_another_model(self, sample_model, host_path):
+        from backend.services.host_layouts import save_layout
+        save_layout("test-gpu", {"checkpoints": "models"})
+        sync_model_to_host(sample_model.id, "test-gpu")
+        other = sample_model.model_copy(update={"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"})
+        save_model(other)
+        with pytest.raises(ValueError, match="another library model"):
+            sync_model_to_host(other.id, "test-gpu")
+        assert (host_path / "models/sdxl.safetensors").read_bytes() == b"model-data" * 100
+
+    def test_layout_api_and_validation_use_same_destination(self, sample_model, host_path, client):
+        response = client.put("/api/hosts/test-gpu/layout", json={"mappings": {"checkpoints": "models/checkpoints"}})
+        assert response.status_code == 200
+        assert client.get("/api/hosts/test-gpu/layout").json() == response.json()
+        from backend.services.sync import validate_sync_readiness
+        result = validate_sync_readiness([sample_model.id], "test-gpu")[0]
+        assert result["dest_path"] == "models/checkpoints/sdxl.safetensors"
+        assert result["status"] == "ready"
+
+
+def test_host_scan_recognizes_nested_model_directories(host_path):
+    from backend.services.sync import scan_host
+    payload = host_path / 'ComfyUI/models/loras/family/model.safetensors'
+    payload.parent.mkdir(parents=True)
+    payload.write_bytes(b'model')
+    result = scan_host('test-gpu')
+    assert result['unmanaged'][0]['guessed_category'] == 'loras'

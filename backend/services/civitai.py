@@ -4,6 +4,7 @@ CivitAI integration - search models, resolve URLs, download.
 import logging
 import re
 from typing import Optional
+from urllib.parse import urlsplit, parse_qs
 
 import httpx
 
@@ -37,35 +38,84 @@ def _get_headers() -> dict:
 
 
 def parse_civitai_url(url: str) -> Optional[dict]:
-    """Parse a CivitAI URL into model_id and optional version_id.
-
-    Supports:
-      https://civitai.com/models/12345
-      https://civitai.com/models/12345/model-name
-      https://civitai.com/models/12345?modelVersionId=67890
-    """
-    m = re.search(r"civitai\.com/models/(\d+)", url.strip())
-    if not m:
+    parsed = urlsplit(url.strip())
+    if (parsed.scheme != "https" or parsed.hostname != "civitai.com"
+            or parsed.port not in (None, 443) or parsed.username or parsed.password):
         return None
+    query = parse_qs(parsed.query)
+    model = re.fullmatch(r"/models/(\d+)(?:/[^/]*)?/?", parsed.path)
+    version = re.fullmatch(r"/api/(?:download/models|v1/model-versions)/(\d+)/?", parsed.path)
+    if not model and not version:
+        return None
+    return {"model_id": model.group(1) if model else None,
+            "version_id": version.group(1) if version else query.get("modelVersionId", [None])[0],
+            "file_id": query.get("fileId", [None])[0]}
 
-    model_id = m.group(1)
-    version_id = None
-    vm = re.search(r"modelVersionId=(\d+)", url)
-    if vm:
-        version_id = vm.group(1)
 
-    return {"model_id": model_id, "version_id": version_id}
+async def get_model_raw(model_id: str) -> dict:
+    response = await _get_client().get(f"{CIVITAI_API_BASE}/models/{model_id}", headers=_get_headers())
+    response.raise_for_status()
+    data = response.json()
+    if str(data.get("id")) != str(model_id):
+        raise ValueError("Civitai returned a different model")
+    return data
+
+
+async def get_version_raw(version_id: str) -> dict:
+    response = await _get_client().get(f"{CIVITAI_API_BASE}/model-versions/{version_id}", headers=_get_headers())
+    response.raise_for_status()
+    data = response.json()
+    if str(data.get("id")) != str(version_id):
+        raise ValueError("Civitai returned a different version")
+    return data
+
+
+async def resolve_file(url: str, model_id=None, version_id=None, file_id=None, local_sha256=None) -> dict:
+    """Resolve exact server-side source identity; never fall back to another version."""
+    parsed = parse_civitai_url(url)
+    if not parsed:
+        raise ValueError("An official Civitai model or version URL is required")
+    values = {"model_id": model_id, "version_id": version_id, "file_id": file_id}
+    for key, value in values.items():
+        if value is not None and parsed[key] is not None and str(value) != str(parsed[key]):
+            raise ValueError(f"Civitai {key} does not match the selected URL")
+        values[key] = str(value or parsed[key]) if value or parsed[key] else None
+    model_id, version_id, file_id = (values[k] for k in ("model_id", "version_id", "file_id"))
+    model = await get_model_raw(model_id) if model_id else None
+    if not version_id and local_sha256 and model:
+        matches = [(v, f) for v in model.get("modelVersions", []) for f in v.get("files", [])
+                   if (f.get("hashes", {}).get("SHA256") or "").lower() == local_sha256.lower()]
+        if len(matches) != 1:
+            raise ValueError("Cannot identify one exact Civitai version/file from the local hash")
+        version_id, file_id = str(matches[0][0]["id"]), str(matches[0][1]["id"])
+    if not version_id:
+        raise ValueError("Choose an exact Civitai version and file before downloading")
+    version = await get_version_raw(version_id)
+    if model_id and str(version.get("modelId")) != model_id:
+        raise ValueError("Civitai version does not belong to the selected model")
+    model_id = str(version["modelId"])
+    model = model or await get_model_raw(model_id)
+    files = version.get("files", [])
+    if file_id:
+        selected = next((f for f in files if str(f.get("id")) == file_id), None)
+    elif local_sha256:
+        selected = next((f for f in files if (f.get("hashes", {}).get("SHA256") or "").lower() == local_sha256.lower()), None)
+    else:
+        selected = None
+    if selected is None:
+        raise ValueError("Choose an exact Civitai file; it was not found in the selected version")
+    expected = (selected.get("hashes", {}).get("SHA256") or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ValueError("Civitai did not publish a valid SHA-256 for this file")
+    if local_sha256 and expected != local_sha256.lower():
+        raise ValueError("Local file does not match the published Civitai SHA-256")
+    return {"model": model, "version": version, "file": selected, "sha256": expected,
+            "download_url": f"https://civitai.com/api/download/models/{version_id}?fileId={selected['id']}"}
 
 
 async def get_model_info(model_id: str) -> dict:
     """Fetch model details from CivitAI."""
-    client = _get_client()
-    resp = await client.get(
-        f"{CIVITAI_API_BASE}/models/{model_id}",
-        headers=_get_headers(),
-    )
-    resp.raise_for_status()
-    data = resp.json()
+    data = await get_model_raw(model_id)
 
     versions = data.get("modelVersions", [])
     return {
@@ -84,6 +134,7 @@ async def get_model_info(model_id: str) -> dict:
                 "files": [
                     {
                         "id": f.get("id"),
+                        "sha256": f.get("hashes", {}).get("SHA256"),
                         "name": f.get("name", ""),
                         "size": f.get("sizeKB", 0) * 1024,
                         "type": f.get("type", ""),
@@ -96,7 +147,7 @@ async def get_model_info(model_id: str) -> dict:
                     img.get("url", "") for img in v.get("images", [])[:3]
                 ],
             }
-            for v in versions[:5]
+            for v in versions
         ],
     }
 
@@ -110,10 +161,9 @@ async def get_download_url(model_id: str, version_id: Optional[str] = None) -> d
 
     version = versions[0]
     if version_id:
-        for v in versions:
-            if str(v["id"]) == str(version_id):
-                version = v
-                break
+        version = next((v for v in versions if str(v["id"]) == str(version_id)), None)
+        if version is None:
+            raise ValueError("The requested Civitai version was not found")
 
     files = version.get("files", [])
     if not files:

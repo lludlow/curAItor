@@ -18,10 +18,12 @@ from ..utils import get_now, to_iso, safe_resolve, validate_host_id, sanitize_fi
 from ..schemas.model import ModelMetadata, ModelSource, SyncMetadata
 from .metadata import load_model, save_model, rebuild_index, load_all_models, load_categories, metadata_write_lock
 from .library import cleanup_empty_parents
+from .host_layouts import destination_for
+from .model_types import category_from_path
 
 logger = logging.getLogger(__name__)
 
-SIDECAR_SUFFIX = ".gaitor.json"
+SIDECAR_SUFFIX = ".curaitor.json"
 
 
 def classify_sync_error(exc: Exception) -> tuple[str, str]:
@@ -76,6 +78,13 @@ def validate_sync_readiness(
                 "error": "Model not found in library",
             })
             continue
+        if model.kind == "package":
+            results.append({
+                "model_id": model_id, "name": model.name,
+                "status": "error", "error_code": "unsupported",
+                "error": "Packages cannot be synced to hosts yet",
+            })
+            continue
 
         src_path = safe_resolve(config.LIBRARY_PATH, model.relative_path)
         if not src_path.exists():
@@ -87,10 +96,9 @@ def validate_sync_readiness(
             continue
 
         # Resolve destination path
-        rel_parts = Path(model.relative_path).parts
-        host_model_dir = host_path / str(Path(*rel_parts[:-1]))
-        dest_file = host_model_dir / model.filename
-        dest_path_display = str(Path(*rel_parts))
+        dest_file = destination_for(model, host_id)
+        host_model_dir = dest_file.parent
+        dest_path_display = str(dest_file.relative_to(host_path.resolve()))
 
         # Check if already exists on host
         if dest_file.exists():
@@ -106,7 +114,7 @@ def validate_sync_readiness(
         try:
             host_model_dir.mkdir(parents=True, exist_ok=True)
             # Test write by creating and removing a temp file
-            probe = host_model_dir / ".gaitor_validate_probe"
+            probe = host_model_dir / ".curaitor_validate_probe"
             probe.write_text("ok")
             probe.unlink()
             results.append({
@@ -310,7 +318,7 @@ def check_host_health(path: Path) -> dict:
         result["message"] = f"Not accessible: {e}"
         return result
 
-    probe_dir = path / ".gaitor"
+    probe_dir = path / ".curaitor"
     probe = probe_dir / ".health_probe"
     try:
         probe_dir.mkdir(exist_ok=True)
@@ -360,6 +368,7 @@ def get_host_models(host_id: str) -> list[dict]:
                 models.append({
                     **sidecar_data,
                     "sidecar_path": str(sidecar_path.relative_to(host_path)),
+                    "host_relative_path": str(model_path.relative_to(host_path.resolve())),
                     "file_exists": file_exists,
                     "file_size": model_path.stat().st_size if file_exists else 0,
                     "host_id": host_id,
@@ -371,8 +380,8 @@ def get_host_models(host_id: str) -> list[dict]:
 
 
 def _host_relative_path(host_model: dict) -> str:
-    """Get the library relative path recorded in the sidecar at sync time."""
-    return host_model.get("library_relative_path", "")
+    """Use the actual host path, independent of the library storage layout."""
+    return host_model.get("host_relative_path", host_model.get("library_relative_path", ""))
 
 
 def get_sync_status(host_id: str) -> list[dict]:
@@ -412,7 +421,7 @@ def get_sync_status(host_id: str) -> list[dict]:
                 sync_status = "rename_pending"
             elif lib_hash and host_hash and lib_hash != host_hash:
                 sync_status = "outdated"
-            elif host_rel and host_rel != lib_model.relative_path:
+            elif host_rel and host_rel != str(destination_for(lib_model, host_id).relative_to(safe_resolve(config.HOSTS_ROOT, host_id))):
                 sync_status = "outdated"
             else:
                 sync_status = "synced"
@@ -491,7 +500,7 @@ def get_model_host_status(model_id: str) -> list[dict]:
                 status = "rename_pending"
             elif lib_hash and host_hash and lib_hash != host_hash:
                 status = "outdated"
-            elif host_rel and host_rel != model.relative_path:
+            elif host_rel and host_rel != str(destination_for(model, host_id).relative_to(safe_resolve(config.HOSTS_ROOT, host_id))):
                 status = "outdated"
             else:
                 status = "synced"
@@ -537,6 +546,8 @@ def sync_model_to_host(
     Cleans up any existing copy at a different path first to mirror the library structure."""
     validate_host_id(host_id)
     model = load_model(model_id)
+    if model is not None and model.kind == "package":
+        raise ValueError("Packages cannot be synced to hosts yet; package host sync is a later increment")
     if not model:
         raise ValueError(f"Model not found: {model_id}")
 
@@ -548,13 +559,13 @@ def sync_model_to_host(
     if not src_path.exists():
         raise ValueError(f"Source file not found: {model.relative_path}")
 
-    # Preserve full subfolder structure: category/subfolder/.../filename
-    rel_parts = Path(model.relative_path).parts
-    # Build host path preserving all directories from relative_path
-    host_model_dir = host_path / str(Path(*rel_parts[:-1]))
+    dest_file = destination_for(model, host_id)
+    host_model_dir = dest_file.parent
     host_model_dir.mkdir(parents=True, exist_ok=True)
-
-    dest_file = host_model_dir / model.filename
+    target_sidecar = host_model_dir / f".{model.filename}{SIDECAR_SUFFIX}"
+    owner = _load_sidecar(target_sidecar) if target_sidecar.exists() else None
+    if owner and owner.get("library_model_id") != model_id:
+        raise ValueError("Destination belongs to another library model; choose a different host mapping or filename")
 
     total_size = src_path.stat().st_size
     lib_hash = model.hash.get("sha256") if model.hash else None
@@ -580,6 +591,11 @@ def sync_model_to_host(
             break
 
     dest_resolved = dest_file.resolve()
+    if os.path.lexists(dest_file) and owner is None and existing_file != dest_resolved:
+        raise ValueError(
+            f"{dest_file.relative_to(host_path)} already exists on the host and is not managed by curAItor; "
+            "link it to this model or choose a different host mapping"
+        )
     handled = False
     if existing_sidecar is not None:
         already_current = _content_is_current(existing_data, lib_hash, existing_file, src_path) \
@@ -745,11 +761,11 @@ def apply_rename_on_host(model_id: str, host_id: str) -> dict:
     raise ValueError(f"Model {model_id} not found on host {host_id}")
 
 
-IGNORE_FILENAME = ".gaitor-ignore"
+IGNORE_FILENAME = ".curaitor-ignore"
 
 
 def _load_ignore_patterns(host_path: Path) -> list[str]:
-    """Load ignore patterns from .gaitor-ignore file in host root."""
+    """Load ignore patterns from .curaitor-ignore file in host root."""
     ignore_file = host_path / IGNORE_FILENAME
     if not ignore_file.exists():
         return []
@@ -791,7 +807,7 @@ def _validate_ignore_pattern(pattern: str) -> str:
 
 
 def add_ignore_pattern(host_id: str, pattern: str) -> dict:
-    """Append a pattern to the host's .gaitor-ignore file."""
+    """Append a pattern to the host's .curaitor-ignore file."""
     validate_host_id(host_id)
     host_path = safe_resolve(config.HOSTS_ROOT, host_id)
     if not host_path.exists():
@@ -827,7 +843,7 @@ def get_ignore_patterns(host_id: str) -> list[str]:
 
 
 def remove_ignore_pattern(host_id: str, pattern: str) -> dict:
-    """Remove a pattern from the host's .gaitor-ignore file."""
+    """Remove a pattern from the host's .curaitor-ignore file."""
     validate_host_id(host_id)
     host_path = safe_resolve(config.HOSTS_ROOT, host_id)
     if not host_path.exists():
@@ -873,7 +889,7 @@ def delete_unmanaged_file(host_id: str, relative_path: str) -> dict:
 
 
 def scan_host(host_id: str) -> dict:
-    """Scan a host for model files that are not managed by gAItor sidecars."""
+    """Scan a host for model files that are not managed by curAItor sidecars."""
     validate_host_id(host_id)
     host_path = safe_resolve(config.HOSTS_ROOT, host_id)
     if not host_path.exists():
@@ -933,15 +949,7 @@ def scan_host(host_id: str) -> dict:
             except OSError:
                 size = 0
 
-            # Guess category from top-level folder
-            rel_parts = Path(rel_path).parts
-            guessed_category = "other"
-            if len(rel_parts) > 1:
-                top_folder = rel_parts[0].lower()
-                for cat in categories:
-                    if cat.id == top_folder or cat.label.lower() == top_folder:
-                        guessed_category = cat.id
-                        break
+            guessed_category = category_from_path(rel_path, categories)
 
             # Try to match against library models
             match = None

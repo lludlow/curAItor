@@ -3,6 +3,7 @@
   import { api } from '../lib/api.js';
   import { addToast } from '../lib/stores.js';
   import { formatSize } from '../lib/utils.js';
+  import HfPackagePicker from '../components/HfPackagePicker.svelte';
 
   let { onBack, prefill, onPrefillConsumed } = $props();
 
@@ -14,6 +15,7 @@
   let url = $state('');
   let resolving = $state(false);
   let resolved = $state(null);
+  let hfUrl = $state(null);
   let retrieveError = $state(null);
   let selectedFile = $state(null);
   let retrieveName = $state('');
@@ -82,8 +84,20 @@
   });
 
   // --- Retrieve functions ---
+  function isHuggingFace(value) {
+    try { return new URL(value.trim()).hostname === 'huggingface.co'; } catch { return false; }
+  }
+
   async function resolveUrl() {
     if (!url.trim()) return;
+    hfUrl = null;
+    if (isHuggingFace(url)) {
+      // Hugging Face downloads are packages: pick files and variants from the pinned repo.
+      resolved = null;
+      selectedFile = null;
+      hfUrl = url.trim();
+      return;
+    }
     resolving = true;
     retrieveError = null;
     resolved = null;
@@ -100,8 +114,7 @@
     try {
       resolved = await api.resolveUrl(url);
       if (resolved.description && !retrieveDescription) {
-        const doc = new DOMParser().parseFromString(resolved.description, 'text/html');
-        retrieveDescription = (doc.body.textContent || '').slice(0, 500);
+        retrieveDescription = resolved.description;
       }
       if (resolved.model_type && civitaiTypeMap[resolved.model_type] && !hadPrefill) {
         retrieveCategory = civitaiTypeMap[resolved.model_type];
@@ -138,6 +151,9 @@
         subfolder: retrieveSubfolder || undefined,
         base_model: retrieveBaseModel || undefined,
         page_url: url || undefined,
+        civitai_model_id: selectedFile.model_id,
+        civitai_version_id: selectedFile.version_id,
+        civitai_file_id: selectedFile.file_id,
       };
       await api.startDownload(params);
       addToast({ type: 'info', title: 'Download started', message: `${retrieveName || selectedFile.filename}` });
@@ -164,6 +180,7 @@
 
   function clearUrl() {
     url = '';
+    hfUrl = null;
     resolved = null;
     selectedFile = null;
     retrieveError = null;
@@ -288,13 +305,17 @@
         {/if}
       </div>
       <button
-        class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg disabled:opacity-50"
+        class="px-4 py-2 bg-jade hover:bg-jade-hover text-ink rounded-lg disabled:opacity-50"
         onclick={resolveUrl}
         disabled={resolving || !url.trim()}
       >
         {resolving ? 'Resolving...' : 'Resolve'}
       </button>
     </div>
+
+    {#if hfUrl}
+      <HfPackagePicker url={hfUrl} {categories} onStarted={() => { hfUrl = null; url = ''; }} />
+    {/if}
 
     <!-- Resolved content -->
     {#if resolved}
@@ -308,6 +329,9 @@
               <span class="text-xs px-2 py-0.5 rounded-full bg-gray-700 text-gray-300">{resolved.provider || 'url'}</span>
               {#if resolved.repo_id}
                 <span class="text-gray-400 text-sm font-mono">{resolved.repo_id}</span>
+              {/if}
+              {#if resolved.commit}
+                <span class="text-gray-400 text-xs font-mono break-all" title={resolved.commit}>Revision {resolved.commit.slice(0, 12)}</span>
               {/if}
               {#if resolved.model_info?.name}
                 <span class="text-gray-200 font-medium">{resolved.model_info.name}</span>
@@ -348,7 +372,7 @@
                     <button
                       class="w-full flex items-center justify-between px-3 py-2 rounded text-sm transition-colors
                         {selectedFile?.download_url === file.download_url ? 'bg-green-900/30 border border-green-700' : 'bg-gray-900 hover:bg-gray-700'}"
-                      onclick={() => selectFile({ filename: file.name, download_url: file.download_url, size: file.size }, previewUrl, version.base_model)}
+                      onclick={() => selectFile({ filename: file.name, download_url: file.download_url, size: file.size, model_id: resolved.model_id, version_id: version.id, file_id: file.id }, previewUrl, version.base_model)}
                     >
                       <span class="text-gray-200 font-mono text-xs">{file.name}</span>
                       <span class="text-gray-500 text-xs">{formatSize(file.size)}</span>
@@ -462,7 +486,7 @@
             Size: {formatSize(selectedFile.size)}
           </span>
           <button
-            class="px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg"
+            class="px-4 py-2 bg-jade hover:bg-jade-hover text-ink rounded-lg"
             onclick={startDownload}
           >
             Download to Library
@@ -471,7 +495,7 @@
       </div>
     {/if}
 
-    {#if !resolved && !selectedFile}
+    {#if !resolved && !selectedFile && !hfUrl}
       <div class="text-center py-12">
         <p class="text-gray-500 max-w-md mx-auto">
           Paste any model URL above - HuggingFace, CivitAI, Ollama, or any direct download link.
@@ -587,7 +611,7 @@
             </div>
             <div class="w-full bg-gray-700 rounded-full h-2.5">
               <div
-                class="bg-green-500 h-2.5 rounded-full transition-all duration-300"
+                class="bg-jade h-2.5 rounded-full transition-all duration-300"
                 style="width: {uploadProgress}%"
               ></div>
             </div>
@@ -597,7 +621,7 @@
         <!-- Upload button -->
         <div class="flex gap-2 pt-2">
           <button
-            class="px-6 py-2 text-sm rounded bg-green-600 hover:bg-green-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+            class="px-6 py-2 text-sm rounded bg-jade hover:bg-jade-hover text-ink disabled:opacity-50 disabled:cursor-not-allowed"
             onclick={handleUpload}
             disabled={uploading || !uploadFile || !uploadName}
           >

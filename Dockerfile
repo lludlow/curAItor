@@ -4,7 +4,7 @@ WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
-RUN npm run build
+RUN npm test && npm run build
 
 # Stage 2: Production image
 FROM python:3.13-slim
@@ -24,10 +24,10 @@ COPY --from=frontend-build /build/dist ./frontend/dist/
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && mkdir -p /library /hosts
 
-LABEL org.opencontainers.image.title="gAItor" \
+LABEL org.opencontainers.image.title="curAItor" \
       org.opencontainers.image.description="AI model library manager and sync tool" \
-      org.opencontainers.image.vendor="kernelkaribou" \
-      org.opencontainers.image.source="https://github.com/kernelkaribou/gaitor"
+      org.opencontainers.image.vendor="lludlow" \
+      org.opencontainers.image.source="https://github.com/lludlow/curaitor"
 
 ENV PYTHONUNBUFFERED=1
 ENV TZ=Etc/UTC

@@ -2,8 +2,12 @@
 Retrieval service - download pipeline for external model sources.
 Handles URL detection, downloading with progress, and cataloging into the library.
 """
+import asyncio
+import hashlib
 import logging
+from urllib.parse import urlsplit, quote
 import os
+import shutil
 import uuid
 from io import BytesIO
 from pathlib import Path
@@ -17,18 +21,22 @@ Image.MAX_IMAGE_PIXELS = 25_000_000  # ~5000x5000, prevent decompression bombs
 from .. import config
 from ..utils import get_now, to_iso, safe_resolve, sanitize_filename
 from ..schemas.model import ModelMetadata, ModelSource
-from .metadata import save_model, rebuild_index, ensure_metadata_dir, THUMBNAILS_DIR
+from .metadata import ensure_metadata_dir, THUMBNAILS_DIR
+from .portable import assets_path, marker_path, sidecar_path
+from .portable_catalog import publish_staged_bundle, record_verification, transfers_dir
 from . import huggingface, civitai
+from .preservation import capture_material
+from .descriptions import _prose
 
 logger = logging.getLogger(__name__)
 
 
 def detect_provider(url: str) -> Optional[str]:
     """Auto-detect which provider a URL belongs to."""
-    url_lower = url.lower()
-    if "huggingface.co" in url_lower:
+    hostname = urlsplit(url).hostname
+    if hostname == "huggingface.co":
         return "huggingface"
-    if "civitai.com" in url_lower:
+    if hostname == "civitai.com":
         return "civitai"
     return None
 
@@ -46,14 +54,15 @@ async def resolve_url(url: str) -> dict:
         if not parsed:
             return {"provider": "huggingface", "error": "Could not parse HuggingFace URL"}
 
-        repo_info = await huggingface.get_repo_info(parsed["repo_id"])
-        files = await huggingface.list_repo_files(parsed["repo_id"])
+        repo_info = await huggingface.get_repo_info(parsed["repo_id"], parsed["revision"])
+        files = await huggingface.list_repo_files(parsed["repo_id"], repo_info["commit"])
         model_files = [f for f in files if f["is_model"]]
 
         return {
             "provider": "huggingface",
             "repo_id": parsed["repo_id"],
             "repo_info": repo_info,
+            "commit": repo_info["commit"],
             "files": model_files,
             "suggested_file": parsed.get("filename"),
             "description": repo_info.get("description", ""),
@@ -65,7 +74,14 @@ async def resolve_url(url: str) -> dict:
         if not parsed:
             return {"provider": "civitai", "error": "Could not parse CivitAI URL"}
 
+        if not parsed["model_id"]:
+            version = await civitai.get_version_raw(parsed["version_id"])
+            parsed["model_id"] = str(version["modelId"])
         info = await civitai.get_model_info(parsed["model_id"])
+        if parsed.get("version_id"):
+            info["versions"] = [v for v in info["versions"] if str(v["id"]) == str(parsed["version_id"])]
+            if not info["versions"]:
+                raise ValueError("The selected Civitai version is not present in the model response")
 
         # Extract first preview image if available
         preview_url = None
@@ -85,7 +101,7 @@ async def resolve_url(url: str) -> dict:
             "model_info": info,
             "preview_url": preview_url,
             "model_type": model_type,
-            "description": info.get("description", ""),
+            "description": _prose(info.get("description") or ""),
             "tags": info.get("tags", []),
         }
 
@@ -150,6 +166,9 @@ async def download_model(
     subfolder: Optional[str] = None,
     base_model: Optional[str] = None,
     page_url: Optional[str] = None,
+    civitai_model_id: Optional[int] = None,
+    civitai_version_id: Optional[int] = None,
+    civitai_file_id: Optional[int] = None,
 ) -> ModelMetadata:
     """Download a model file from an external URL into the library.
 
@@ -158,6 +177,33 @@ async def download_model(
     3. Create metadata entry
     4. Return the cataloged model
     """
+    # Resolve on the server even for direct API requests. Never download HF main.
+    source_details = {}
+    expected_sha256 = None
+    context = None
+    preservation = None
+    catalog_id = str(uuid.uuid4())
+    if provider == "huggingface" or detect_provider(url) == "huggingface":
+        # Every Hugging Face acquisition creates or extends the repository's package.
+        from . import packages
+        parsed = huggingface.parse_hf_url(url)
+        if not parsed or not parsed["filename"]:
+            raise ValueError("A Hugging Face file URL is required")
+        info = await huggingface.get_repo_info(parsed["repo_id"], parsed["revision"])
+        plan = await packages.plan_acquisition(parsed["repo_id"], info["commit"], [parsed["filename"]])
+        return await packages.acquire(plan, variants=None, category=category, name=name, description=description,
+                                      tags=tags, base_model=base_model, progress_callback=progress_callback)
+    elif provider == "civitai" or detect_provider(url) == "civitai":
+        context = await civitai.resolve_file(url, civitai_model_id, civitai_version_id, civitai_file_id)
+        provider = "civitai"
+        url = context["download_url"]
+        expected_sha256 = context["sha256"]
+        version, source_model, selected = (context[key] for key in ("version", "model", "file"))
+        source_details = {"model_id": source_model["id"], "version_id": version["id"],
+                          "file_id": selected["id"], "published_sha256": expected_sha256,
+                          "filename": selected["name"], "download_url": url}
+        if not base_model:
+            base_model = version.get("baseModel")
     ensure_metadata_dir()
 
     # Sanitize filename and validate path stays within library
@@ -167,12 +213,20 @@ async def download_model(
     category_dir.mkdir(parents=True, exist_ok=True)
     dest_path = category_dir / safe_name
 
-    if dest_path.exists():
-        raise ValueError(f"File already exists: {category}/{safe_name}")
+    for existing in (dest_path, sidecar_path(dest_path), assets_path(dest_path), marker_path(dest_path)):
+        if os.path.lexists(existing):
+            raise ValueError(f"File already exists: {existing.relative_to(config.LIBRARY_PATH)}")
 
-    tmp_path = str(dest_path) + ".downloading"
+    # Stage everything under .curaitor/transfers (excluded from scans) until verified.
+    stage = transfers_dir() / catalog_id
+    stage.mkdir()
+    tmp_path = stage / "payload.part"
+    staged_assets = stage / "assets"
+    relative_path = str(dest_path.relative_to(config.LIBRARY_PATH))
+    assets_rel = str(assets_path(dest_path).relative_to(config.LIBRARY_PATH))
     total_size = 0
     downloaded = 0
+    digest = hashlib.sha256()
 
     headers = {}
     if provider == "huggingface" and config.HUGGINGFACE_TOKEN:
@@ -189,75 +243,85 @@ async def download_model(
                 with open(tmp_path, "wb") as f:
                     async for chunk in resp.aiter_bytes(chunk_size=config.COPY_BUFFER_SIZE):
                         f.write(chunk)
+                        digest.update(chunk)
                         downloaded += len(chunk)
                         if progress_callback:
                             progress_callback(downloaded, total_size)
 
-        os.replace(tmp_path, str(dest_path))
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
+        if expected_sha256 and digest.hexdigest() != expected_sha256.lower():
+            raise ValueError("Downloaded file does not match the upstream SHA-256")
+        if context is not None:
+            preservation = await capture_material(staged_assets / "source", f"{assets_rel}/source",
+                                                  provider, context, digest.hexdigest())
+
+        model_id = catalog_id
+        now = to_iso(get_now())
+
+        # Download thumbnail if provided (convert to max 400x400 webp)
+        thumb_rel = None
+        if thumbnail_url:
+            try:
+                MAX_THUMB_DOWNLOAD = 12 * 1024 * 1024  # 12MB
+                async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+                    resp = await client.get(thumbnail_url)
+                    resp.raise_for_status()
+                    if len(resp.content) > MAX_THUMB_DOWNLOAD:
+                        raise ValueError("Thumbnail response too large")
+                    THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
+                    img = Image.open(BytesIO(resp.content))
+                    img.thumbnail((400, 400), Image.LANCZOS)
+                    buf = BytesIO()
+                    img.save(buf, format="WEBP", quality=85)
+                    thumb_path = THUMBNAILS_DIR / f"{model_id}.webp"
+                    thumb_path.write_bytes(buf.getvalue())
+                    thumb_rel = f"thumbnails/{model_id}.webp"
+            except Exception as e:
+                logger.warning(f"Failed to download thumbnail: {e}")
+
+        # Use page_url (human-readable) for source, fall back to download url
+        source_url = page_url or url
+        if provider == "civitai":
+            source_url = f"https://civitai.com/models/{source_details['model_id']}?modelVersionId={source_details['version_id']}"
+        elif provider == "huggingface":
+            source_url = f"https://huggingface.co/{source_details['repo_id']}/blob/{source_details['commit']}/{quote(source_details['filename'], safe='/')}"
+        if description is None and preservation:
+            from .descriptions import build_description
+            # Captured paths name the final bundle; read the staged copies.
+            description = build_description({"files": [{"path": "assets" + item['path'][len(assets_rel):], "role": "model-card"}
+                                                       for item in preservation['files'] if item['kind'] == 'description' and item['status'] == 'captured']},
+                                            stage)
+
+        model = ModelMetadata(
+            id=model_id,
+            name=name or filename.rsplit(".", 1)[0],
+            filename=safe_name,
+            category=category,
+            relative_path=relative_path,
+            size=tmp_path.stat().st_size,
+            description=description or "",
+            preservation=preservation,
+            tags=tags or [],
+            base_model=base_model or None,
+            thumbnail=thumb_rel,
+            source=ModelSource(
+                url=source_url,
+                provider=provider or detect_provider(url) or "url",
+                downloaded_at=now,
+                **source_details,
+            ),
+            created_at=now,
+            updated_at=now,
+        )
+        record_verification(model, digest.hexdigest(), tmp_path.stat(), published=expected_sha256)
+        from .library import suggest_file_format
+        model.format = suggest_file_format(safe_name)
+        # Marker first, bundle next, marker removed last; failure removes the bundle.
+        publish_staged_bundle(model, tmp_path, staged_assets)
+    except (Exception, asyncio.CancelledError):
+        (THUMBNAILS_DIR / f"{catalog_id}.webp").unlink(missing_ok=True)
         raise
-
-    actual_size = dest_path.stat().st_size
-    now = to_iso(get_now())
-    model_id = str(uuid.uuid4())
-
-    # Download thumbnail if provided (convert to max 400x400 webp)
-    thumb_rel = None
-    if thumbnail_url:
-        try:
-            MAX_THUMB_DOWNLOAD = 12 * 1024 * 1024  # 12MB
-            async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
-                resp = await client.get(thumbnail_url)
-                resp.raise_for_status()
-                if len(resp.content) > MAX_THUMB_DOWNLOAD:
-                    raise ValueError("Thumbnail response too large")
-                THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
-                img = Image.open(BytesIO(resp.content))
-                img.thumbnail((400, 400), Image.LANCZOS)
-                buf = BytesIO()
-                img.save(buf, format="WEBP", quality=85)
-                thumb_path = THUMBNAILS_DIR / f"{model_id}.webp"
-                thumb_path.write_bytes(buf.getvalue())
-                thumb_rel = f"thumbnails/{model_id}.webp"
-        except Exception as e:
-            logger.warning(f"Failed to download thumbnail: {e}")
-
-    relative_path = str(dest_path.relative_to(config.LIBRARY_PATH))
-
-    # Use page_url (human-readable) for source, fall back to download url
-    source_url = page_url or url
-
-    model = ModelMetadata(
-        id=model_id,
-        name=name or filename.rsplit(".", 1)[0],
-        filename=safe_name,
-        category=category,
-        relative_path=relative_path,
-        size=actual_size,
-        description=description or "",
-        tags=tags or [],
-        base_model=base_model or None,
-        thumbnail=thumb_rel,
-        source=ModelSource(
-            url=source_url,
-            provider=provider or detect_provider(url) or "url",
-            downloaded_at=now,
-        ),
-        created_at=now,
-        updated_at=now,
-    )
-
-    save_model(model)
-    rebuild_index()
-
-    # Compute hash in background (same thread since we're already in a background task)
-    try:
-        from .library import compute_hash
-        compute_hash(model.id)
-    except Exception as e:
-        logger.warning(f"Failed to compute hash after download: {e}")
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
 
     logger.info(f"Retrieved model: {model.name} from {url}")
     return model

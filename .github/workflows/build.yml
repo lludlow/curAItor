@@ -52,20 +52,4 @@ jobs:
         cache-to: type=gha,mode=max
 
     - name: Test Docker image
-      run: |
-        mkdir -p /tmp/test-library /tmp/test-dest
-        chmod 777 /tmp/test-library /tmp/test-dest
-        docker run -d --name test-container -p 8487:8487 \
-          -v /tmp/test-library:/library \
-          -v /tmp/test-dest:/hosts/local \
-          test-image
-        for i in $(seq 1 30); do
-          if curl -sf http://localhost:8487/health; then
-            echo " Container healthy after ${i}s"
-            exit 0
-          fi
-          sleep 1
-        done
-        echo "Container failed to become healthy"
-        docker logs test-container
-        exit 1
+      run: bash scripts/smoke_container.sh test-image

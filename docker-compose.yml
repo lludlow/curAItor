@@ -1,7 +1,8 @@
 services:
-  gaitor:
-    image: ghcr.io/kernelkaribou/gaitor:latest
-    container_name: gaitor
+  curaitor:
+    build: .
+    image: curaitor:local
+    container_name: curaitor
     environment:
       - PUID=1000
       - PGID=1000

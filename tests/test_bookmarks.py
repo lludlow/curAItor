@@ -20,7 +20,7 @@ def bookmark_dirs(tmp_path):
     orig_bm_dir = bm_svc.BOOKMARKS_DIR
     orig_bm_index = bm_svc.BOOKMARKS_INDEX
 
-    meta.METADATA_DIR = tmp_path / ".gaitor"
+    meta.METADATA_DIR = tmp_path / ".curaitor"
     meta.MODELS_DIR = meta.METADATA_DIR / "models"
     meta.THUMBNAILS_DIR = meta.METADATA_DIR / "thumbnails"
     meta.INDEX_FILE = meta.METADATA_DIR / "index.json"

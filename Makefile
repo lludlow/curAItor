@@ -19,7 +19,7 @@ dev-frontend:
 
 # Build frontend for production
 build:
-	cd frontend && npm run build
+	cd frontend && npm test && npm run build
 
 # Run tests
 test:

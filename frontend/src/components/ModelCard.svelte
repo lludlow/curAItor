@@ -1,10 +1,11 @@
 <script>
+  import { modelFileType } from '../lib/utils.js';
   import { api } from '../lib/api.js';
-  import defaultThumb from '../assets/default-thumb.webp';
+  import defaultThumb from '../assets/default-thumb.svg';
 
   let { model, formatSize, onSelect, isDuplicate, hostMode, hostCount } = $props();
 
-  const ext = $derived(model.filename?.split('.').pop()?.toLowerCase() || '');
+  const ext = $derived(modelFileType(model));
   const extBadge = $derived(ext.toUpperCase());
   const extColor = $derived(
     ext === 'safetensors' ? 'bg-blue-900/50 text-blue-400' :
@@ -28,7 +29,7 @@
     </div>
   {:else}
     <div class="w-full h-40 bg-gray-900/50 flex items-center justify-center">
-      <img src={defaultThumb} alt={model.name} class="max-w-full max-h-40 object-contain" />
+      <img src={defaultThumb} alt="" class="max-w-full max-h-24 object-contain" />
     </div>
   {/if}
   <div class="p-4">
@@ -45,7 +46,7 @@
         </span>
       {/if}
     </div>
-    <p class="text-xs text-gray-500 truncate mb-3">{model.filename}</p>
+    <p class="text-xs text-gray-500 truncate mb-3">{#if model.kind === 'package'}<span class="mr-1 rounded bg-indigo-900/40 px-1.5 py-0.5 text-indigo-300">package · {model.package?.variants?.length || 0} variant{model.package?.variants?.length === 1 ? '' : 's'}</span>{/if}{model.filename}</p>
     <div class="flex items-center justify-between text-xs text-gray-500">
       <span>{formatSize(model.size)}</span>
       <div class="flex items-center gap-2">

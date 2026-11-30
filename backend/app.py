@@ -1,5 +1,5 @@
 """
-Main FastAPI application for gAItor.
+Main FastAPI application for curAItor.
 """
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
@@ -79,18 +79,23 @@ async def lifespan(app: FastAPI):
         initialize_library()
         logger.info("Library auto-initialized on first startup")
 
-    logger.info(f"gAItor v{app.version} starting")
+    from .services.archive_import import repair_imported_descriptions
+    refreshed = await asyncio.to_thread(repair_imported_descriptions)
+    if refreshed:
+        logger.info("Refreshed %s untouched imported descriptions", refreshed)
+
+    logger.info(f"curAItor v{app.version} starting")
     logger.info(f"Library path: {config.LIBRARY_PATH}")
     logger.info(f"Hosts root: {config.HOSTS_ROOT}")
     logger.info(f"Log level: {config.LOG_LEVEL}")
 
     yield
 
-    logger.info("gAItor shutting down")
+    logger.info("curAItor shutting down")
 
 
 app = FastAPI(
-    title="gAItor",
+    title="curAItor",
     description="AI model library manager and sync tool",
     version=get_app_version(),
     lifespan=lifespan,
@@ -126,6 +131,15 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 app.add_middleware(SecurityHeadersMiddleware)
 
 # Include API routers
+from .services.portable import PortableError
+
+
+@app.exception_handler(PortableError)
+async def portable_error_handler(request, exc: PortableError):
+    """Portable-metadata conflicts, stale revisions, and read-only libraries."""
+    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+
 app.include_router(settings.router, prefix="/api/settings", tags=["settings"])
 app.include_router(library.router, prefix="/api/library", tags=["library"])
 app.include_router(models.router, prefix="/api/models", tags=["models"])
@@ -208,7 +222,7 @@ async def frontend_catchall(path: str):
     if index_file.exists():
         return FileResponse(str(index_file), media_type="text/html")
     return HTMLResponse(
-        "<html><body><h1>gAItor</h1>"
+        "<html><body><h1>curAItor</h1>"
         "<p>Frontend not built yet. Run <code>cd frontend && npm run build</code></p>"
         "</body></html>",
         status_code=200,

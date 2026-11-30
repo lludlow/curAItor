@@ -203,7 +203,7 @@
         class="bg-gray-800 border border-gray-600 rounded-md px-3 py-1.5 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500 w-64"
       />
       <button
-        class="relative px-3 py-1.5 text-sm rounded-md transition-colors {showFilters ? 'bg-amber-700 hover:bg-amber-600 text-white' : 'bg-gray-700 hover:bg-gray-600 text-gray-200'}"
+        class="relative px-3 py-1.5 text-sm rounded-md transition-colors {showFilters ? 'bg-brass hover:bg-brass-hover text-ink' : 'bg-gray-700 hover:bg-gray-600 text-gray-200'}"
         onclick={() => showFilters = !showFilters}
         title="Toggle filters"
       >
@@ -211,12 +211,12 @@
           <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
         </svg>
         {#if activeFilterCount > 0}
-          <span class="absolute -top-1.5 -right-1.5 bg-amber-500 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{activeFilterCount}</span>
+          <span class="absolute -top-1.5 -right-1.5 bg-brass text-ink text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{activeFilterCount}</span>
         {/if}
       </button>
       <button
         onclick={() => { showAddForm = !showAddForm; if (!showAddForm) resetAddForm(); }}
-        class="px-3 py-1.5 text-sm rounded-md transition-colors {showAddForm ? 'bg-amber-600 text-white' : 'bg-gray-700 hover:bg-gray-600 text-gray-300'}"
+        class="px-3 py-1.5 text-sm rounded-md transition-colors {showAddForm ? 'bg-brass text-ink' : 'bg-gray-700 hover:bg-gray-600 text-gray-300'}"
       >
         {showAddForm ? 'Cancel' : 'Add Bookmark'}
       </button>
@@ -277,7 +277,7 @@
         <button
           onclick={handleAdd}
           disabled={adding || !addName.trim()}
-          class="px-4 py-2 text-sm rounded bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+          class="px-4 py-2 text-sm rounded bg-brass hover:bg-brass-hover text-ink disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {adding ? 'Adding...' : 'Add Bookmark'}
         </button>

@@ -2,7 +2,7 @@
 Bookmark metadata service - CRUD operations for metadata-only model references.
 
 Follows the same atomic write patterns as the model metadata service.
-Storage: .gaitor/bookmarks/{uuid}.json + index_bookmarks.json cache.
+Storage: .curaitor/bookmarks/{uuid}.json + index_bookmarks.json cache.
 """
 import json
 import logging

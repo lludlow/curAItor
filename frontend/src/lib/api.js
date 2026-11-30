@@ -1,5 +1,5 @@
 /**
- * API client for gAItor backend.
+ * API client for curAItor backend.
  */
 const BASE_URL = '/api';
 
@@ -20,7 +20,10 @@ async function request(path, options = {}) {
     } else if (Array.isArray(error.detail)) {
       message = error.detail.map(e => e.msg || e.message || JSON.stringify(e)).join('; ');
     }
-    throw new Error(message);
+    const failure = new Error(message);
+    failure.status = response.status;
+    failure.body = error;
+    throw failure;
   }
   return response.json();
 }
@@ -33,10 +36,13 @@ export const api = {
   getExportUrl: () => `${BASE_URL}/settings/export`,
 
   // Library
+  importArchive: (dryRun = true) => request('/library/import-archive', { method: 'POST', body: JSON.stringify({ dry_run: dryRun }) }),
   getLibraryStatus: () => request('/library/status'),
   initializeLibrary: (name = 'Model Library') =>
     request('/library/initialize', { method: 'POST', body: JSON.stringify({ name }) }),
   scanLibrary: () => request('/library/scan', { method: 'POST' }),
+  rebuildFromSidecars: (dryRun = true) => request('/library/rebuild', { method: 'POST', body: JSON.stringify({ dry_run: dryRun }) }),
+  exportPortable: (dryRun = true) => request('/library/export-portable', { method: 'POST', body: JSON.stringify({ dry_run: dryRun }) }),
   getCategories: () => request('/library/categories'),
   createCategory: (data) =>
     request('/library/categories', { method: 'POST', body: JSON.stringify(data) }),
@@ -54,6 +60,17 @@ export const api = {
   getModelStats: () => request('/models/stats'),
   getModelHostCounts: () => request('/models/host-counts'),
   getModel: (id) => request(`/models/${encodeURIComponent(id)}`),
+  setVariantFormat: (id, variantId, values) =>
+    request(`/models/${encodeURIComponent(id)}/variants/${encodeURIComponent(variantId)}/format`, { method: 'PUT', body: JSON.stringify(values) }),
+  setVariantProjector: (id, variantId, file) =>
+    request(`/models/${encodeURIComponent(id)}/variants/${encodeURIComponent(variantId)}/projector`, { method: 'PUT', body: JSON.stringify({ file }) }),
+  setFileFormat: (id, values) =>
+    request(`/models/${encodeURIComponent(id)}/format`, { method: 'PUT', body: JSON.stringify(values) }),
+  previewCreatePackage: (data) => request('/models/packages/preview', { method: 'POST', body: JSON.stringify(data) }),
+  createPackage: (data) => request('/models/packages', { method: 'POST', body: JSON.stringify(data) }),
+  inspectHf: (url) => request('/retrieve/hf/inspect', { method: 'POST', body: JSON.stringify({ url }) }),
+  proposeHfPackage: (data) => request('/retrieve/hf/propose', { method: 'POST', body: JSON.stringify(data) }),
+  downloadHfPackage: (data) => request('/retrieve/hf/package', { method: 'POST', body: JSON.stringify(data) }),
   catalogModel: (data) =>
     request('/models/catalog', { method: 'POST', body: JSON.stringify(data) }),
   bulkCatalog: (models) =>
@@ -80,6 +97,10 @@ export const api = {
     request('/models/bulk/update', { method: 'POST', body: JSON.stringify({ model_ids: modelIds, ...updates }) }),
   bulkDeleteModels: (modelIds, confirmText) =>
     request('/models/bulk/delete', { method: 'POST', body: JSON.stringify({ model_ids: modelIds, confirm_text: confirmText }) }),
+  getPreservedMaterial: (id) => request(`/models/${encodeURIComponent(id)}/preservation`),
+  refreshPreservedMaterial: (id) => request(`/models/${encodeURIComponent(id)}/preservation/refresh`, { method: 'POST' }),
+  getSupportingFileUrl: (id, path) => `${BASE_URL}/models/${encodeURIComponent(id)}/supporting-files/${path.split('/').map(encodeURIComponent).join('/')}`,
+  getArchiveFileUrl: (id, path) => `${BASE_URL}/models/${encodeURIComponent(id)}/archive-files/${path.split('/').map(encodeURIComponent).join('/')}`,
   getDownloadUrl: (id) => `${BASE_URL}/models/${encodeURIComponent(id)}/download`,
   getThumbnailUrl: (id) => `${BASE_URL}/models/${encodeURIComponent(id)}/thumbnail`,
   getModelHosts: (id) =>
@@ -153,6 +174,8 @@ export const api = {
   },
 
   // Hosts
+  getHostLayout: (hostId) => request(`/hosts/${encodeURIComponent(hostId)}/layout`),
+  saveHostLayout: (hostId, mappings) => request(`/hosts/${encodeURIComponent(hostId)}/layout`, { method: 'PUT', body: JSON.stringify({ mappings }) }),
   listHosts: () => request('/hosts/'),
   getHostModels: (hostId) => request(`/hosts/${encodeURIComponent(hostId)}/models`),
   getHostSyncStatus: (hostId) => request(`/hosts/${encodeURIComponent(hostId)}/status`),

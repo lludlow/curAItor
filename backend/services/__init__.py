@@ -1,1 +1,1 @@
-"""Service package for gAItor business logic."""
+"""Service package for curAItor business logic."""

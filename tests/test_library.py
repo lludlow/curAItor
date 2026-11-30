@@ -222,3 +222,79 @@ class TestLibraryService:
         assert result["metadata_deleted"] is True
         assert not filepath.exists()
         assert load_model(model.id) is None
+
+
+class TestScanCategories:
+    @pytest.mark.parametrize('relative_path,category', [
+        ('library/lora/huggingface/org/repo/v1/files/model.safetensors', 'loras'),
+        ('AI-Archive/library/text-encoder/org/repo/v1/files/model.safetensors', 'text_encoders'),
+        ('ComfyUI/models/LoRAs/model.safetensors', 'loras'),
+        ('models/VAE/model.pt', 'vae'),
+        ('library/controlnet/org/repo/files/model.safetensors', 'controlnet'),
+        ('library/upscaler/org/repo/files/model.pth', 'upscale_models'),
+        ('models/textual-inversion/model.pt', 'embeddings'),
+        ('models/CLIP Vision/model.safetensors', 'clip_vision'),
+        ('library/lora/org/checkpoints/model.safetensors', 'loras'),
+        ('models/LLM/model.safetensors', 'llm'),
+        ('unknown/model.gguf', 'llm'),
+        ('model.safetensors', 'other'),
+        ('unknown/model.pt', 'other'),
+        ('unknown/model.bin', 'other'),
+        ('a_lora_name.safetensors', 'other'),
+    ])
+    def test_nested_path_is_enough_to_classify(self, relative_path, category):
+        initialize_library()
+        payload = config.LIBRARY_PATH / relative_path
+        payload.parent.mkdir(parents=True, exist_ok=True)
+        payload.write_bytes(b'model')
+        result = scan_for_untracked()
+        assert len(result) == 1
+        assert result[0]['guessed_category'] == category
+        assert payload.read_bytes() == b'model'
+
+    def test_scan_catalog_keeps_nested_files_in_place(self, client):
+        initialize_library()
+        relative = 'library/lora/org/repo/v1/files/model.safetensors'
+        payload = config.LIBRARY_PATH / relative
+        payload.parent.mkdir(parents=True)
+        payload.write_bytes(b'model')
+        response = client.post('/api/models/catalog/bulk', json={'models': [{
+            'relative_path': relative, 'name': 'Model', 'category': 'loras',
+            'preserve_path': True,
+        }]})
+        assert response.status_code == 200
+        assert response.json()['errors'] == []
+        model = response.json()['cataloged'][0]
+        assert model['relative_path'] == relative
+        assert model['category'] == 'loras'
+        assert payload.read_bytes() == b'model'
+        assert not (config.LIBRARY_PATH / 'loras').exists()
+        assert scan_for_untracked() == []
+
+    def test_recatalog_does_not_duplicate_or_overwrite_edits(self):
+        initialize_library()
+        relative = 'nested/loras/model.safetensors'
+        payload = config.LIBRARY_PATH / relative
+        payload.parent.mkdir(parents=True)
+        payload.write_bytes(b'model')
+        model = catalog_model(relative, 'Personal name', 'loras', preserve_path=True)
+        again = catalog_model(relative, 'Old scan name', 'checkpoints', preserve_path=True)
+        assert again.id == model.id
+        assert again.name == 'Personal name'
+        assert again.category == 'loras'
+        assert len(load_all_models()) == 1
+
+    def test_custom_category_label_inside_nested_path(self):
+        initialize_library()
+        add_category(CategoryDefinition(id='special', label='Custom Models', extensions=['.safetensors']))
+        payload = config.LIBRARY_PATH / 'nested/Custom Models/model.safetensors'
+        payload.parent.mkdir(parents=True)
+        payload.write_bytes(b'model')
+        assert scan_for_untracked()[0]['guessed_category'] == 'special'
+
+    def test_outside_symlink_does_not_break_scan(self, tmp_path):
+        initialize_library()
+        target = tmp_path / 'outside.safetensors'
+        target.write_bytes(b'outside')
+        (config.LIBRARY_PATH / 'link.safetensors').symlink_to(target)
+        assert scan_for_untracked() == []

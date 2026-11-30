@@ -1,6 +1,97 @@
 @import "tailwindcss";
 
+/*
+ * curAItor palette. Dark only for now; every color routes through these tokens
+ * so a parchment light theme can override them later.
+ *
+ * The gray, green and amber ramps are re-pointed at the brand palette so existing
+ * utility classes (bg-gray-800, text-green-400, ...) pick it up without edits:
+ *   gray  -> midnight ink / deep evergreen / slate sage / parchment
+ *   green -> muted jade
+ *   amber -> antique brass
+ */
+@theme {
+  /* Brand tokens */
+  --color-ink: #172624;          /* main background */
+  --color-evergreen: #223530;    /* panels and cards */
+  --color-parchment: #F3EFE5;    /* primary text */
+  --color-jade: #83B39A;         /* brand, primary actions */
+  --color-jade-hover: #9CC4AE;
+  --color-sage: #96A59C;         /* secondary text */
+  --color-brass: #C4A46A;        /* selected details, collection accents */
+  --color-brass-hover: #D3B781;
+
+  --color-white: #F3EFE5;
+
+  --color-gray-50: #F8F6F0;
+  --color-gray-100: #F3EFE5;
+  --color-gray-200: #DCDAD0;
+  --color-gray-300: #BAC3BB;
+  --color-gray-400: #96A59C;
+  --color-gray-500: #84958C;
+  --color-gray-600: #425C54;
+  --color-gray-700: #2F4740;
+  --color-gray-750: #293E38;
+  --color-gray-800: #223530;
+  --color-gray-900: #172624;
+  --color-gray-950: #0F1A18;
+
+  --color-green-50: #EEF6F1;
+  --color-green-100: #DCEDE3;
+  --color-green-200: #BFDCCB;
+  --color-green-300: #A6CDB8;
+  --color-green-400: #83B39A;
+  --color-green-500: #6FA287;
+  --color-green-600: #5A8B72;
+  --color-green-700: #46705C;
+  --color-green-800: #345646;
+  --color-green-900: #233D33;
+  --color-green-950: #172A23;
+
+  --color-amber-50: #FAF5EA;
+  --color-amber-100: #F2E7CF;
+  --color-amber-200: #E7D5AF;
+  --color-amber-300: #DCC596;
+  --color-amber-400: #C4A46A;
+  --color-amber-500: #B08F55;
+  --color-amber-600: #977846;
+  --color-amber-700: #7A6039;
+  --color-amber-800: #5E4A2D;
+  --color-amber-900: #433522;
+  --color-amber-950: #2C2318;
+
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, ui-serif, serif;
+}
+
 :root {
-  --color-primary: #22c55e;
-  --color-primary-dark: #16a34a;
+  color-scheme: dark;
+  --color-primary: var(--color-jade);
+  --color-primary-dark: var(--color-green-600);
+}
+
+html,
+body {
+  background-color: var(--color-ink);
+  color: var(--color-parchment);
+}
+
+::selection {
+  background-color: color-mix(in oklab, var(--color-brass) 45%, transparent);
+  color: var(--color-parchment);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-jade);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-color: var(--color-gray-600) transparent;
+}
+
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+progress {
+  accent-color: var(--color-jade);
 }
