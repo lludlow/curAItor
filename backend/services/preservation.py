@@ -21,6 +21,7 @@ from ..utils import get_now, to_iso, safe_resolve, sanitize_filename
 from . import metadata
 from .descriptions import _prose
 from .civitai import is_civitai_url
+from .thumbnails import card_from_capture, store_card
 
 MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
 MAX_PREVIEWS = 20
@@ -188,7 +189,7 @@ async def capture_material(root: Path, prefix: str, provider: str, context: dict
                     if not isinstance(json.loads(data), (dict, list)):
                         raise ValueError('Linked workflow is not a JSON object or list')
                 embedded = None
-                if kind == 'preview' and not path.endswith('.mp4'):
+                if kind == 'preview' and not path.endswith(('.mp4', '.webm')):
                     try:
                         with Image.open(BytesIO(data)) as image:
                             embedded = image.info.get('workflow')
@@ -252,8 +253,10 @@ async def capture_material(root: Path, prefix: str, provider: str, context: dict
             url = image.get('url')
             if url:
                 suffix = Path(urlsplit(url).path).suffix.lower()
-                if suffix not in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4'):
-                    suffix = '.mp4' if image.get('type') == 'video' else '.image'
+                if image.get('type') == 'video' and suffix not in ('.mp4', '.webm'):
+                    suffix = '.mp4'  # Civitai sometimes names video previews .jpeg
+                elif suffix not in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm'):
+                    suffix = '.image'
                 jobs.append(retrieve(url, f'previews/{index+1:02d}{suffix}', 'preview', label))
             meta = image.get('meta') or {}
             if isinstance(meta, dict):
@@ -432,8 +435,11 @@ async def refresh_material(model_id: str):
     stage = transfers_dir() / f'refresh-{uuid.uuid4().hex}'
     capture_root = stage / 'source'
     final_prefix = str(assets_path(Path(model.relative_path)) / 'source')
+    card = (None, None)
     try:
         captured = await capture_material(capture_root, final_prefix, provider, context, local_hash)
+        if not model.thumbnail and 'thumbnail' not in (model.overrides or []):
+            card = await card_from_capture(captured, capture_root, final_prefix)
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise
@@ -478,7 +484,7 @@ async def refresh_material(model_id: str):
                 identity = captured['identity']
                 for key in ('model_id', 'version_id', 'file_id', 'published_sha256'):
                     setattr(current.source, key, identity[key])
-            _fill_like_download(current, provider, context, captured)
+            _fill_like_download(current, provider, context, captured, card)
             record_verification(current, local_hash, current_stat, published=published)
             persist_model(current)
             saved = True
@@ -522,7 +528,7 @@ def _default_name(filename: str) -> str:
     return re.sub(r'[_-]', ' ', Path(filename).stem)
 
 
-def _fill_like_download(model, provider: str, context: dict, captured: dict) -> None:
+def _fill_like_download(model, provider: str, context: dict, captured: dict, card=(None, None)) -> None:
     """Fill what a curAItor download would have recorded, never replacing personal values.
 
     A field counts as personal when it is in ``overrides`` or holds a non-default value.
@@ -556,26 +562,7 @@ def _fill_like_download(model, provider: str, context: dict, captured: dict) -> 
             merged[key] = value
     model.format = merged or None
     # Uploading or deleting a thumbnail is personal; refresh never replaces that choice.
-    if not model.thumbnail and 'thumbnail' not in overrides:
-        _thumbnail_from_previews(model, captured)
+    if not model.thumbnail and 'thumbnail' not in overrides and any(card):
+        fields = store_card(model.id, *card)
+        model.thumbnail, model.thumbnail_video = fields['thumbnail'], fields['thumbnail_video']
 
-
-def _thumbnail_from_previews(model, captured: dict) -> None:
-    """Use the first captured preview image as the card thumbnail, as a download does."""
-    Image.MAX_IMAGE_PIXELS = 25_000_000
-    for item in captured['files']:
-        if item.get('kind') != 'preview' or item.get('status') != 'captured':
-            continue
-        if Path(item['path']).suffix.lower() not in ('.png', '.jpg', '.jpeg', '.webp', '.gif'):
-            continue
-        try:
-            with Image.open(safe_resolve(config.LIBRARY_PATH, item['path'])) as image:
-                image.thumbnail((400, 400), Image.LANCZOS)
-                buffer = BytesIO()
-                image.convert('RGB').save(buffer, format='WEBP', quality=85)
-        except (OSError, ValueError, Image.DecompressionBombError):
-            continue
-        metadata.THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
-        (metadata.THUMBNAILS_DIR / f'{model.id}.webp').write_bytes(buffer.getvalue())
-        model.thumbnail = f'thumbnails/{model.id}.webp'
-        return

@@ -319,7 +319,7 @@ directory is a rebuildable catalog cache plus operational state.
 │   ├── detail-enhancer.safetensors.json     # Portable metadata (schema "portable-model", v1)
 │   └── detail-enhancer.safetensors.assets/  # Optional supporting material
 │       ├── source/                          # Captured API responses, descriptions, previews
-│       └── previews/thumbnail.webp
+│       └── previews/thumbnail.webp          # Card poster (+ thumbnail.mp4 loop for video previews)
 ├── llm/
 │   ├── example-Q4_K_M.gguf
 │   └── example-Q4_K_M.gguf.json             # Same stem, different extension: separate sidecar

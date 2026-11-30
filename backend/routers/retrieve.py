@@ -30,6 +30,7 @@ class DownloadRequest(BaseModel):
     tags: Optional[list[str]] = None
     provider: Optional[str] = None
     thumbnail_url: Optional[str] = None
+    thumbnail_type: Optional[str] = None  # "image" or "video"
     model_type: Optional[str] = None
     subfolder: Optional[str] = None
     base_model: Optional[str] = None
@@ -105,6 +106,7 @@ async def download_model_endpoint(req: DownloadRequest):
                 provider=provider,
                 progress_callback=progress_cb,
                 thumbnail_url=req.thumbnail_url,
+                thumbnail_type=req.thumbnail_type,
                 subfolder=req.subfolder,
                 base_model=req.base_model,
                 page_url=req.page_url,

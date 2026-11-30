@@ -44,3 +44,12 @@ export function modelFileType(model) {
   }
   return (model?.filename || '').split('.').pop()?.toLowerCase() || '';
 }
+
+/**
+ * Whether a preview is a video: its published media type, or an mp4/webm URL.
+ */
+export function isVideoUrl(url, type = null) {
+  if (type === 'video') return true;
+  if (!url || typeof url !== 'string') return false;
+  return /\.(mp4|webm)$/i.test(url.split(/[?#]/)[0]);
+}

@@ -103,6 +103,7 @@ export const api = {
   getArchiveFileUrl: (id, path) => `${BASE_URL}/models/${encodeURIComponent(id)}/archive-files/${path.split('/').map(encodeURIComponent).join('/')}`,
   getDownloadUrl: (id) => `${BASE_URL}/models/${encodeURIComponent(id)}/download`,
   getThumbnailUrl: (id) => `${BASE_URL}/models/${encodeURIComponent(id)}/thumbnail`,
+  getThumbnailVideoUrl: (id) => `${BASE_URL}/models/${encodeURIComponent(id)}/thumbnail/video`,
   getModelHosts: (id) =>
     request(`/models/${encodeURIComponent(id)}/hosts`),
   getModelGroup: (id) =>

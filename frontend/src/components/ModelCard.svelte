@@ -2,6 +2,7 @@
   import { modelFileType } from '../lib/utils.js';
   import { api } from '../lib/api.js';
   import defaultThumb from '../assets/default-thumb.svg';
+  import { autoplayVideo } from '../lib/autoplayVideo.js';
 
   let { model, formatSize, onSelect, isDuplicate, hostMode, hostCount } = $props();
 
@@ -17,13 +18,19 @@
     'bg-gray-700 text-gray-400'
   );
   const thumbUrl = $derived(model.thumbnail ? api.getThumbnailUrl(model.id) : null);
+  const videoUrl = $derived(model.thumbnail_video ? api.getThumbnailVideoUrl(model.id) : null);
 </script>
 
 <button
   class="{hostMode ? '' : 'bg-gray-800 rounded-lg border border-gray-700 hover:border-green-600/50'} transition-colors cursor-pointer text-left w-full overflow-hidden"
   onclick={onSelect}
 >
-  {#if thumbUrl}
+  {#if videoUrl}
+    <div class="w-full h-40 bg-gray-900 flex items-center justify-center">
+      <video use:autoplayVideo={videoUrl} poster={thumbUrl} muted loop playsinline disablepictureinpicture
+             aria-label={model.name} class="max-w-full max-h-40 object-contain"></video>
+    </div>
+  {:else if thumbUrl}
     <div class="w-full h-40 bg-gray-900 flex items-center justify-center">
       <img src={thumbUrl} alt={model.name} class="max-w-full max-h-40 object-contain" />
     </div>

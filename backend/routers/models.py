@@ -40,6 +40,7 @@ from ..services.metadata import (
 )
 from ..services.sync import get_model_host_status, get_model_host_counts
 from ..services.portable import PortableError
+from ..services.thumbnails import CLIP_MEDIA_TYPES
 from ..services.portable_catalog import bundle_for, catalog_view, persist_model, relocate_bundle
 from ..services.metadata import metadata_write_lock
 from ..utils import validate_model_id, safe_resolve, to_iso, get_now
@@ -683,7 +684,7 @@ async def delete_thumbnail(model_id: str):
     for old in THUMBNAILS_DIR.glob(f"{model_id}.*"):
         old.unlink(missing_ok=True)
 
-    update_model_metadata(model_id, {"thumbnail": None})
+    update_model_metadata(model_id, {"thumbnail": None, "thumbnail_video": None})
     return {"deleted": True}
 
 
@@ -706,6 +707,25 @@ async def get_thumbnail(model_id: str):
     media_type = media_map.get(thumb_path.suffix.lower(), "image/jpeg")
 
     return FileResponse(path=str(thumb_path), media_type=media_type)
+
+
+@router.get("/{model_id}/thumbnail/video")
+async def get_thumbnail_video(model_id: str):
+    """Serve a model's looping card clip (video previews only)."""
+    try:
+        model_id = validate_model_id(model_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid model ID format")
+    model = load_model(model_id)
+    if not model or not model.thumbnail_video:
+        raise HTTPException(status_code=404, detail="No thumbnail video found")
+
+    clip_path = THUMBNAILS_DIR / Path(model.thumbnail_video).name
+    media_type = CLIP_MEDIA_TYPES.get(clip_path.suffix.lower())
+    if not media_type or not clip_path.is_file():
+        raise HTTPException(status_code=404, detail="Thumbnail video file missing")
+
+    return FileResponse(path=str(clip_path), media_type=media_type)
 
 
 @router.get("/{model_id}/archive-files/{file_path:path}")

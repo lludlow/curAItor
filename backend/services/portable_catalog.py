@@ -31,10 +31,12 @@ from .portable import (
     read_document, read_manifest, read_sidecar, resolve_asset, resolve_member, sanitize,
     sanitize_bytes, sidecar_path, supporting_ref, write_document, write_sidecar, _raise_write_error,
 )
+from .thumbnails import CLIP_MEDIA_TYPES
 
 logger = logging.getLogger(__name__)
 
 THUMBNAIL_ASSET = "previews/thumbnail.webp"
+THUMBNAIL_VIDEO_ASSET_STEM = "previews/thumbnail"  # + .mp4 or .webm
 ARCHIVE_MANIFEST_ASSET = "archive/original-manifest.json"
 _active_markers: set[str] = set()
 
@@ -197,12 +199,27 @@ def catalog_view(model: ModelMetadata) -> dict:
 
 def _sync_thumbnail(model: ModelMetadata, bundle: Bundle) -> str | None:
     """Keep a portable copy of the catalog thumbnail inside the assets directory."""
-    reference = f"{bundle.assets_name}/{THUMBNAIL_ASSET}"
+    return _sync_card_asset(bundle, model.thumbnail, THUMBNAIL_ASSET)
+
+
+def _sync_thumbnail_video(model: ModelMetadata, bundle: Bundle) -> str | None:
+    """Keep a portable copy of the looping card clip (video previews) beside the thumbnail."""
+    current = Path(model.thumbnail_video).suffix.lower() if model.thumbnail_video else None
+    reference = None
+    for suffix in CLIP_MEDIA_TYPES:
+        result = _sync_card_asset(bundle, model.thumbnail_video if suffix == current else None,
+                                  THUMBNAIL_VIDEO_ASSET_STEM + suffix)
+        reference = reference or result
+    return reference
+
+
+def _sync_card_asset(bundle: Bundle, catalog_path: str | None, asset_name: str) -> str | None:
+    reference = f"{bundle.assets_name}/{asset_name}"
     if bundle.assets.is_symlink():
         raise PortableError("The assets directory is a symlink; refusing to write into it")
     asset = bundle.root / reference
-    if model.thumbnail:
-        source = metadata.THUMBNAILS_DIR / Path(model.thumbnail).name
+    if catalog_path:
+        source = metadata.THUMBNAILS_DIR / Path(catalog_path).name
         if source.is_file():
             data = source.read_bytes()
             if not asset.is_file() or asset.read_bytes() != data:
@@ -255,7 +272,8 @@ def write_model_sidecar(model: ModelMetadata, *, create: bool = False, existing_
     if existing_doc is None and current.status == "native":
         existing_doc = current.doc
     thumbnail = _sync_thumbnail(model, bundle)
-    doc, _changed = sanitize(build_document(model, existing_doc, thumbnail_ref=thumbnail))
+    clip = _sync_thumbnail_video(model, bundle)
+    doc, _changed = sanitize(build_document(model, existing_doc, thumbnail_ref=thumbnail, thumbnail_video_ref=clip))
     digest = write_document(bundle, doc, expected, create=create)
     _reflect_document(model, doc)
     model.portable = {"digest": digest}
@@ -697,6 +715,18 @@ def model_from_document(read: SidecarRead, bundle: Bundle, relative_path: str,
             model.thumbnail = f"thumbnails/{model.id}.webp"
         except (OSError, PortableError) as exc:
             logger.warning("Thumbnail for %s is unavailable: %s", model.id, exc)
+    clip_ref = supporting_ref(read.doc, "thumbnail-video")
+    suffix = Path(clip_ref).suffix.lower() if clip_ref else None
+    if suffix in CLIP_MEDIA_TYPES:
+        try:
+            data = resolve_asset(bundle, clip_ref).read_bytes()
+            metadata.THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
+            target = metadata.THUMBNAILS_DIR / f"{model.id}{suffix}"
+            if not target.is_file() or target.read_bytes() != data:
+                target.write_bytes(data)
+            model.thumbnail_video = f"thumbnails/{model.id}{suffix}"
+        except (OSError, PortableError) as exc:
+            logger.warning("Thumbnail clip for %s is unavailable: %s", model.id, exc)
     if existing is not None:
         model.archive_manifest_path = existing.archive_manifest_path
         if (existing.verification and model.verification

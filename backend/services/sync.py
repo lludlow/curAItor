@@ -404,6 +404,7 @@ def get_sync_status(host_id: str) -> list[dict]:
             "category": lib_model.category,
             "size": lib_model.size,
             "thumbnail": lib_model.thumbnail,
+            "thumbnail_video": lib_model.thumbnail_video,
             "hash": lib_model.hash,
             "base_model": lib_model.base_model,
         }
