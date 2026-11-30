@@ -67,9 +67,18 @@ def parse_civitai_url(url: str) -> Optional[dict]:
             "file_id": query.get("fileId", [None])[0]}
 
 
+def _raise_for_status(response: httpx.Response) -> None:
+    # Civitai hides adult (civitai.red) models from anonymous API calls, so a
+    # keyless 401/403/404 most likely means "needs a key", not "does not exist".
+    if response.status_code in (401, 403, 404) and not config.CIVITAI_API_KEY:
+        raise ValueError("Civitai did not return this model without an API key. Adult (civitai.red) "
+                         "models require one: set CIVITAI_API_KEY and restart curAItor, then try again.")
+    response.raise_for_status()
+
+
 async def get_model_raw(model_id: str) -> dict:
     response = await _get_client().get(f"{CIVITAI_API_BASE}/models/{model_id}", headers=_get_headers())
-    response.raise_for_status()
+    _raise_for_status(response)
     data = response.json()
     if str(data.get("id")) != str(model_id):
         raise ValueError("Civitai returned a different model")
@@ -78,7 +87,7 @@ async def get_model_raw(model_id: str) -> dict:
 
 async def get_version_raw(version_id: str) -> dict:
     response = await _get_client().get(f"{CIVITAI_API_BASE}/model-versions/{version_id}", headers=_get_headers())
-    response.raise_for_status()
+    _raise_for_status(response)
     data = response.json()
     if str(data.get("id")) != str(version_id):
         raise ValueError("Civitai returned a different version")

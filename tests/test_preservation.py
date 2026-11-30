@@ -108,6 +108,18 @@ def test_civitai_mirror_hosts_are_civitai_sources(host):
     assert civitai.parse_civitai_url(f'https://{host}.evil.test/models/10') is None
 
 
+@pytest.mark.parametrize('status', [401, 403, 404])
+def test_keyless_civitai_rejection_explains_the_api_key(monkeypatch, status):
+    monkeypatch.setattr(civitai, '_client', None)
+    install_transport(monkeypatch, lambda request: httpx.Response(status))
+    with pytest.raises(ValueError, match='CIVITAI_API_KEY'):
+        asyncio.run(civitai.get_version_raw('20'))
+    monkeypatch.setattr(config, 'CIVITAI_API_KEY', 'test-secret')
+    monkeypatch.setattr(civitai, '_client', None)
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(civitai.get_version_raw('20'))
+
+
 def test_no_trigger_needed_is_distinct_from_no_information(source):
     model, version = source
     assert preservation.civitai_usage(model, version)['activation']['status'] == 'not-published'
