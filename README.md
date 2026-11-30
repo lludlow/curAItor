@@ -401,9 +401,21 @@ llm/Qwen3.8-Flash-Next-GGUF/
   `quantization_method`, the publisher's exact `precision` label, and
   `compatible_runtimes` marked as a publisher claim or verified by you. Values are
   suggestions from local evidence and stay editable; unknown values stay empty.
-- **Create package** (in a model's Group section) combines loose files, for example a
-  GGUF and its mmproj, after a preview of the exact moves. A folder that holds only
-  those files is adopted in place. Member metadata is kept in the manifest.
+- **Create package** combines loose files, for example a GGUF and its mmproj, after a
+  preview of the exact moves. It lives in a model's **Group** section and appears only
+  once the model is in a group:
+  1. Open one of the files (say the `Q4_K_M` GGUF), choose **Create Group** under
+     **Group**, and add the others (the `mmproj` GGUF).
+  2. Choose **Create package from this group…** and review the preview.
+  3. Under the variant, tick **Attach `…mmproj….gguf` as vision-projector**. This box
+     starts unticked; leave it unticked and the projector is packaged but not linked
+     (you can attach it later from the package view's **Vision projector** choice).
+  4. Choose **Create package**.
+
+  A loose `mmproj` file shows up as its own model until you do this. Files sitting
+  directly in a category folder (such as `llm/`) move into `<category>/<package name>/`;
+  a folder that holds only the selected files is adopted in place. Member metadata is
+  kept in the manifest.
 - Package files keep their publisher names; curAItor never renames them, because
   runtimes find shards and companions by name.
 
