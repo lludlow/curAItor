@@ -591,6 +591,11 @@ def sync_model_to_host(
             break
 
     dest_resolved = dest_file.resolve()
+    if os.path.lexists(dest_file) and owner is None and existing_file != dest_resolved:
+        raise ValueError(
+            f"{dest_file.relative_to(host_path)} already exists on the host and is not managed by curAItor; "
+            "link it to this model or choose a different host mapping"
+        )
     handled = False
     if existing_sidecar is not None:
         already_current = _content_is_current(existing_data, lib_hash, existing_file, src_path) \

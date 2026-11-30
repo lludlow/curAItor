@@ -435,6 +435,38 @@ def test_delete_removes_the_whole_bundle(source, monkeypatch, lib):
     assert leftovers == []
 
 
+@pytest.mark.parametrize('tamper', ['reassigned', 'corrupt'])
+def test_delete_refuses_a_standalone_model_whose_sidecar_belongs_elsewhere(source, monkeypatch, lib, tmp_path, tamper):
+    serve(monkeypatch)
+    model = asyncio.run(retrieval.download_model(DOWNLOAD, 'model.safetensors', 'loras', provider='civitai'))
+    hosts = tmp_path / 'hosts'
+    monkeypatch.setattr(config, 'HOSTS_ROOT', hosts)
+    (hosts / 'gpu').mkdir(parents=True)
+    from backend.services import sync
+    sync.sync_model_to_host(model.id, 'gpu')
+    meta_path = lib / 'loras/model.safetensors.json'
+    if tamper == 'reassigned':
+        doc = json.loads(meta_path.read_text())
+        doc['id'] = '99999999-9999-4999-8999-999999999999'
+        meta_path.write_text(json.dumps(doc))
+    else:
+        meta_path.write_text('{not json')
+    with pytest.raises(portable.PortableConflict, match='does not belong'):
+        library.delete_library_model(model.id)
+    assert (lib / 'loras/model.safetensors').read_bytes() == PAYLOAD
+    assert (lib / 'loras/model.safetensors.assets').is_dir()
+    assert (hosts / 'gpu/loras/model.safetensors').exists(), 'a refused delete must not clean hosts first'
+    assert metadata.load_model(model.id) is not None
+
+
+def test_delete_still_removes_a_standalone_model_with_no_sidecar(source, monkeypatch, lib):
+    serve(monkeypatch)
+    model = asyncio.run(retrieval.download_model(DOWNLOAD, 'model.safetensors', 'loras', provider='civitai'))
+    (lib / 'loras/model.safetensors.json').unlink()
+    result = library.delete_library_model(model.id)
+    assert result['file_deleted'] and not (lib / 'loras/model.safetensors').exists()
+
+
 def test_api_scan_reports_issues_and_reinitialize_imports_sidecars(lib):
     from fastapi.testclient import TestClient
     from backend.app import app

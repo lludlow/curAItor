@@ -401,6 +401,21 @@ def relocate_bundle(model: ModelMetadata, new_anchor: Path) -> list[str]:
     return warnings
 
 
+def assert_deletable(model: ModelMetadata, bundle: Bundle | None = None) -> SidecarRead:
+    """Refuse deletion when durable metadata on disk belongs to something else.
+
+    The catalog is a rebuildable cache, so it alone never authorizes deleting files
+    whose sidecar was replaced, corrupted, or reassigned outside curAItor. A standalone
+    model with no sidecar at all may still be deleted; a package always needs its manifest.
+    """
+    bundle = bundle or bundle_for(model)
+    current = read_document(bundle)
+    owned = current.status in ("native", "future") and (current.doc or {}).get("id") == model.id
+    if owned or (current.status == "missing" and model.kind != "package"):
+        return current
+    raise PortableConflict(f"{_rel(bundle.metadata)} does not belong to this model; nothing was deleted")
+
+
 def delete_bundle(model: ModelMetadata) -> list[str]:
     """Delete a model's files, native metadata, and assets. Returns removed library paths.
 
@@ -409,11 +424,8 @@ def delete_bundle(model: ModelMetadata) -> list[str]:
     """
     bundle = bundle_for(model)
     removed = []
-    current = read_document(bundle)
-    owned = current.status in ("native", "future") and (current.doc or {}).get("id") == model.id
+    current = assert_deletable(model, bundle)
     if model.kind == "package":
-        if not owned:
-            raise PortableConflict(f"{_rel(bundle.metadata)} does not belong to this model; nothing was deleted")
         for item in (current.doc or {}).get("files") or []:
             try:
                 path = resolve_member(bundle, item["path"])
@@ -426,7 +438,7 @@ def delete_bundle(model: ModelMetadata) -> list[str]:
     elif bundle.anchor.is_file():
         bundle.anchor.unlink()
         removed.append(_rel(bundle.anchor))
-    if owned:
+    if current.status != "missing":
         if os.path.lexists(bundle.assets):
             _remove(bundle.assets)
             removed.append(_rel(bundle.assets))

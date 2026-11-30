@@ -140,6 +140,21 @@ class TestSyncModel:
         assert data["library_model_id"] == sample_model.id
         assert data["current_filename"] == "sdxl.safetensors"
 
+    def test_sync_refuses_to_overwrite_an_unmanaged_host_file(self, sample_model, host_path):
+        existing = host_path / "checkpoints" / "sdxl.safetensors"
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(b"someone else's weights")
+        with pytest.raises(ValueError, match="not managed by curAItor"):
+            sync_model_to_host(sample_model.id, "test-gpu")
+        assert existing.read_bytes() == b"someone else's weights"
+        assert not (host_path / "checkpoints" / f".sdxl.safetensors{SIDECAR_SUFFIX}").exists()
+
+    def test_resync_over_its_own_managed_copy_is_allowed(self, sample_model, host_path):
+        sync_model_to_host(sample_model.id, "test-gpu")
+        (host_path / "checkpoints" / "sdxl.safetensors").write_bytes(b"stale")
+        sync_model_to_host(sample_model.id, "test-gpu")
+        assert (host_path / "checkpoints" / "sdxl.safetensors").stat().st_size == 1000
+
     def test_sync_updates_timestamp(self, sample_model, host_path):
         sync_model_to_host(sample_model.id, "test-gpu")
         updated = load_model(sample_model.id)

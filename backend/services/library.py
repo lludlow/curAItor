@@ -510,11 +510,14 @@ def rename_model(model_id: str, new_name: str, rename_file: bool = True) -> Mode
 def delete_library_model(model_id: str, delete_file: bool = True) -> dict:
     """Delete a model from the library and cascade-remove from all hosts."""
     from .sync import list_hosts, get_host_models, remove_from_host
-    from .portable_catalog import delete_bundle
+    from .portable_catalog import assert_deletable, delete_bundle
 
     model = load_model(model_id)
     if not model:
         raise ValueError(f"Model not found: {model_id}")
+    if delete_file and model.portable:
+        # Check before touching hosts so a refusal leaves everything in place.
+        assert_deletable(model)
 
     result = {
         "id": model.id,
