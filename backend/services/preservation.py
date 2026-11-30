@@ -390,6 +390,7 @@ async def refresh_material(model_id: str):
     if provider in (None, 'manual', 'url') and is_civitai_url(model.source.url):
         provider = 'civitai'  # source URL saved before civitai.red/.green were recognised
     published = None
+    unpinned_revision = None
     if provider == 'civitai':
         if model.source.version_id:
             url = f'https://civitai.com/api/download/models/{model.source.version_id}'
@@ -407,7 +408,21 @@ async def refresh_material(model_id: str):
     elif provider == 'huggingface':
         repo_id, commit, filename = model.source.repo_id, model.source.commit, model.source.filename
         if not repo_id or not commit:
-            raise ValueError('A pinned Hugging Face repository and commit are required to refresh this model')
+            # Identity may only exist as the source URL (pasted by hand, or saved before parsing).
+            parsed = huggingface.parse_hf_url(model.source.url or '') or {}
+            if parsed and (not repo_id or parsed['repo_id'] == repo_id):
+                repo_id = parsed['repo_id']
+                filename = filename or parsed['filename']
+                revision = parsed['revision']
+                if re.fullmatch(r'[0-9a-fA-F]{40}', revision):
+                    commit = revision
+                else:
+                    # A branch or tag only becomes a pin once the local bytes match it below.
+                    commit = (await huggingface.get_repo_info(repo_id, revision))['commit']
+                    unpinned_revision = revision
+        if not repo_id or not commit:
+            raise ValueError('A pinned Hugging Face repository and commit are required to refresh this model. '
+                             'Set the source to the model\'s Hugging Face URL, then refresh.')
         commit = huggingface._full_commit(commit)
         info = await huggingface.get_repo_info(repo_id, commit)
         files = await huggingface.list_repo_files(repo_id, commit)
@@ -419,7 +434,12 @@ async def refresh_material(model_id: str):
             raise ValueError('Cannot identify the original file at the pinned Hugging Face commit')
         published = selected.get('sha256')
         context = {'info': info, 'files': files, 'parsed': {'repo_id': repo_id, 'filename': selected['filename']},
-                   'sha256': published}
+                   'sha256': published, 'repo_id': repo_id, 'commit': commit}
+        if unpinned_revision and published and published.lower() != local_hash:
+            # Upstream may simply have moved on; that is not evidence the local file is wrong.
+            raise ValueError(f'The file on Hugging Face "{unpinned_revision}" no longer matches the local copy. '
+                             'Set the source to a URL pinned to the commit you downloaded '
+                             '(…/tree/<commit> or …/blob/<commit>/<file>), then refresh.')
     else:
         raise ValueError('No Civitai or Hugging Face source is recorded for this model. Add its Civitai version '
                          'URL or pinned Hugging Face file URL as the source, then refresh.')
@@ -484,6 +504,8 @@ async def refresh_material(model_id: str):
                 identity = captured['identity']
                 for key in ('model_id', 'version_id', 'file_id', 'published_sha256'):
                     setattr(current.source, key, identity[key])
+            elif provider == 'huggingface':
+                current.source.repo_id, current.source.commit = context['repo_id'], context['commit']
             _fill_like_download(current, provider, context, captured, card)
             record_verification(current, local_hash, current_stat, published=published)
             persist_model(current)

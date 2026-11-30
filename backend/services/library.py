@@ -4,6 +4,7 @@ Library service - model scanning, file operations, hashing, upload handling.
 import hashlib
 import logging
 import os
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Optional
 
 from .. import config
 from .civitai import is_civitai_url
+from .huggingface import parse_hf_url
 from .model_types import category_from_path, find_archive_manifest
 from ..utils import get_now, to_iso, safe_resolve, sanitize_filename
 from ..schemas.model import ModelMetadata, ModelSource
@@ -382,7 +384,16 @@ def update_model_metadata(
                 model.source = ModelSource()
             model.source.url = new_url
             if new_url:
-                if "huggingface.co" in new_url or "hf.co" in new_url:
+                parsed_hf = parse_hf_url(new_url)
+                if parsed_hf:
+                    model.source.provider = "huggingface"
+                    revision = parsed_hf["revision"]
+                    # A new HF source replaces the old identity; only a full SHA counts as a pin.
+                    model.source.repo_id = parsed_hf["repo_id"]
+                    model.source.commit = revision.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", revision) else None
+                    model.source.filename = parsed_hf["filename"]
+                    model.source.download_url = None
+                elif "huggingface.co" in new_url or "hf.co" in new_url:
                     model.source.provider = "huggingface"
                 elif is_civitai_url(new_url):
                     model.source.provider = "civitai"

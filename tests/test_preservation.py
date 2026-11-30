@@ -355,3 +355,67 @@ def test_source_api_supporting_html_download_is_attachment(source, monkeypatch, 
     assert response.headers['content-disposition'].startswith('attachment')
     assert response.headers['x-content-type-options'] == 'nosniff'
     assert response.text == source[0]['description']
+
+
+HF_COMMIT = '8df0c7338cf68cfcd89ca7e461fe679905634607'
+
+
+def _hf_model(isolated, url):
+    path = isolated / 'loras/hf.safetensors'
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(PAYLOAD)
+    model = ModelMetadata(name='hf', filename=path.name, relative_path='loras/' + path.name, category='loras',
+                          source=ModelSource(provider='huggingface', url=url))
+    metadata.save_model(model)
+    return model
+
+
+def _hf_upstream(monkeypatch, sha256, commit=HF_COMMIT):
+    from backend.services import huggingface
+    seen = []
+    async def repo_info(repo_id, revision='main'):
+        seen.append(revision)
+        return {'commit': commit, 'raw': {'sha': commit, 'cardData': {}}}
+    async def repo_files(repo_id, revision='main'):
+        return [{'filename': 'upstream-name.safetensors', 'size': len(PAYLOAD), 'sha256': sha256,
+                 'download_url': f'https://huggingface.co/{repo_id}/resolve/{revision}/upstream-name.safetensors'}]
+    monkeypatch.setattr(huggingface, 'get_repo_info', repo_info)
+    monkeypatch.setattr(huggingface, 'list_repo_files', repo_files)
+    monkeypatch.setattr(preservation, 'validate_public_url', lambda url: None)
+    install_transport(monkeypatch, lambda request: httpx.Response(404))
+    return seen
+
+
+def test_editing_source_to_pinned_hf_url_records_identity(isolated, client):
+    model = _hf_model(isolated, None)
+    response = client.put(f'/api/models/{model.id}',
+                          json={'source_url': f'https://huggingface.co/org/repo/tree/{HF_COMMIT.upper()}'})
+    assert response.status_code == 200, response.text
+    source = metadata.load_model(model.id).source
+    assert (source.provider, source.repo_id, source.commit, source.filename) == ('huggingface', 'org/repo', HF_COMMIT, None)
+    client.put(f'/api/models/{model.id}', json={'source_url': 'https://huggingface.co/org/other/blob/main/x.safetensors'})
+    source = metadata.load_model(model.id).source
+    assert (source.repo_id, source.commit, source.filename) == ('org/other', None, 'x.safetensors')
+
+
+def test_refresh_derives_pinned_hf_identity_from_source_url(monkeypatch, isolated):
+    model = _hf_model(isolated, f'https://huggingface.co/org/repo/tree/{HF_COMMIT}')
+    _hf_upstream(monkeypatch, DIGEST)
+    asyncio.run(preservation.refresh_material(model.id))
+    current = metadata.load_model(model.id)
+    assert (current.source.repo_id, current.source.commit) == ('org/repo', HF_COMMIT)
+    assert current.source.filename == 'upstream-name.safetensors'
+    assert current.preservation['verification']['status'] == 'matched-upstream'
+
+
+def test_refresh_pins_branch_url_only_when_bytes_match(monkeypatch, isolated):
+    model = _hf_model(isolated, 'https://huggingface.co/org/repo/blob/main/upstream-name.safetensors')
+    seen = _hf_upstream(monkeypatch, 'f' * 64)
+    with pytest.raises(ValueError, match='no longer matches'):
+        asyncio.run(preservation.refresh_material(model.id))
+    current = metadata.load_model(model.id)
+    assert current.source.commit is None and not current.verification
+    seen = _hf_upstream(monkeypatch, DIGEST)
+    asyncio.run(preservation.refresh_material(model.id))
+    assert seen[0] == 'main'
+    assert metadata.load_model(model.id).source.commit == HF_COMMIT
