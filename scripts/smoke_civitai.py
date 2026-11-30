@@ -20,12 +20,12 @@ from backend.services.preservation import refresh_material, capture_material
 
 
 async def main(metadata_only=False):
-    with tempfile.TemporaryDirectory(prefix='gaitor-civitai-smoke-') as directory:
+    with tempfile.TemporaryDirectory(prefix='curaitor-civitai-smoke-') as directory:
         root = Path(directory).resolve()
         config.LIBRARY_PATH = root
-        for name, relative in {'METADATA_DIR': '.gaitor', 'MODELS_DIR': '.gaitor/models',
-                               'THUMBNAILS_DIR': '.gaitor/thumbnails', 'INDEX_FILE': '.gaitor/index.json',
-                               'CONFIG_FILE': '.gaitor/config.json', 'CATEGORIES_FILE': '.gaitor/categories.json'}.items():
+        for name, relative in {'METADATA_DIR': '.curaitor', 'MODELS_DIR': '.curaitor/models',
+                               'THUMBNAILS_DIR': '.curaitor/thumbnails', 'INDEX_FILE': '.curaitor/index.json',
+                               'CONFIG_FILE': '.curaitor/config.json', 'CATEGORIES_FILE': '.curaitor/categories.json'}.items():
             setattr(metadata, name, root / relative)
         retrieval.THUMBNAILS_DIR = metadata.THUMBNAILS_DIR
         context = await civitai.resolve_file('https://civitai.com/models/105945?modelVersionId=3485667',

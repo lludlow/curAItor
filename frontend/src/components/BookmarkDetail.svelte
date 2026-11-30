@@ -234,7 +234,7 @@
           <button
             onclick={saveEdits}
             disabled={saving || !hasChanges || !editName.trim()}
-            class="px-4 py-2 text-sm rounded bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50 disabled:cursor-not-allowed"
+            class="px-4 py-2 text-sm rounded bg-brass hover:bg-brass-hover text-ink disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {saving ? 'Saving...' : 'Save'}
           </button>
@@ -308,7 +308,7 @@
             Edit
           </button>
           {#if bookmark.source?.url}
-            <button onclick={() => onPromote(bookmark)} class="px-3 py-1.5 text-sm rounded bg-green-700 hover:bg-green-600 text-green-100">
+            <button onclick={() => onPromote(bookmark)} class="px-3 py-1.5 text-sm rounded bg-jade hover:bg-jade-hover text-ink">
               Download to Library
             </button>
           {/if}

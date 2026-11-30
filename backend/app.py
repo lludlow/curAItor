@@ -1,5 +1,5 @@
 """
-Main FastAPI application for gAItor.
+Main FastAPI application for curAItor.
 """
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
@@ -84,18 +84,18 @@ async def lifespan(app: FastAPI):
     if refreshed:
         logger.info("Refreshed %s untouched imported descriptions", refreshed)
 
-    logger.info(f"gAItor v{app.version} starting")
+    logger.info(f"curAItor v{app.version} starting")
     logger.info(f"Library path: {config.LIBRARY_PATH}")
     logger.info(f"Hosts root: {config.HOSTS_ROOT}")
     logger.info(f"Log level: {config.LOG_LEVEL}")
 
     yield
 
-    logger.info("gAItor shutting down")
+    logger.info("curAItor shutting down")
 
 
 app = FastAPI(
-    title="gAItor",
+    title="curAItor",
     description="AI model library manager and sync tool",
     version=get_app_version(),
     lifespan=lifespan,
@@ -222,7 +222,7 @@ async def frontend_catchall(path: str):
     if index_file.exists():
         return FileResponse(str(index_file), media_type="text/html")
     return HTMLResponse(
-        "<html><body><h1>gAItor</h1>"
+        "<html><body><h1>curAItor</h1>"
         "<p>Frontend not built yet. Run <code>cd frontend && npm run build</code></p>"
         "</body></html>",
         status_code=200,

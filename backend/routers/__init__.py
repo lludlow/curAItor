@@ -1,1 +1,1 @@
-"""Router package for gAItor API."""
+"""Router package for curAItor API."""

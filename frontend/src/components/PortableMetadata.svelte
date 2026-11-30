@@ -35,7 +35,7 @@
 
 <section class="mb-8 rounded-lg border border-gray-700 bg-gray-800 p-4">
   <h3 class="text-base font-semibold text-gray-200">Portable model metadata</h3>
-  <p class="mt-2 max-w-prose text-sm text-gray-400">Each model keeps its name, edits, source identity, hashes, and source material in a <code>&lt;filename&gt;.json</code> file and an optional <code>&lt;filename&gt;.assets</code> folder next to it. Copy those along with the weights and the model stays identified on any machine, even if the <code>.gaitor</code> folder is gone.</p>
+  <p class="mt-2 max-w-prose text-sm text-gray-400">Each model keeps its name, edits, source identity, hashes, and source material in a <code>&lt;filename&gt;.json</code> file and an optional <code>&lt;filename&gt;.assets</code> folder next to it. Copy those along with the weights and the model stays identified on any machine, even if the <code>.curaitor</code> folder is gone.</p>
 
   <div class="mt-4">
     <h4 class="text-sm font-medium text-gray-200">Export existing catalog entries</h4>
@@ -43,7 +43,7 @@
     <div class="mt-3 flex flex-wrap gap-3">
       <button class="rounded bg-gray-700 px-4 py-2 text-sm font-medium text-gray-200 hover:bg-gray-600 disabled:opacity-50" disabled={!!busy} onclick={() => runExport(true)}>{busy === 'export' ? 'Checking…' : 'Preview export'}</button>
       {#if exportResult?.dry_run && exportResult.planned.length > 0}
-        <button class="rounded bg-green-700 px-4 py-2 text-sm font-medium text-white hover:bg-green-600 disabled:opacity-50" disabled={!!busy} onclick={() => runExport(false)}>Export {exportResult.planned.length} models</button>
+        <button class="rounded bg-jade px-4 py-2 text-sm font-medium text-ink hover:bg-jade-hover disabled:opacity-50" disabled={!!busy} onclick={() => runExport(false)}>Export {exportResult.planned.length} models</button>
       {/if}
     </div>
     {#if exportResult}
@@ -60,11 +60,11 @@
 
   <div class="mt-6">
     <h4 class="text-sm font-medium text-gray-200">Rebuild catalog from metadata files</h4>
-    <p class="mt-1 max-w-prose text-sm text-gray-400">Reads every portable metadata file in the library. This adds copied-in or moved models and loads changes made outside gAItor. Weights are not rehashed and no sources are contacted, so recorded verification shows as unverified until you rehash.</p>
+    <p class="mt-1 max-w-prose text-sm text-gray-400">Reads every portable metadata file in the library. This adds copied-in or moved models and loads changes made outside curAItor. Weights are not rehashed and no sources are contacted, so recorded verification shows as unverified until you rehash.</p>
     <div class="mt-3 flex flex-wrap gap-3">
       <button class="rounded bg-gray-700 px-4 py-2 text-sm font-medium text-gray-200 hover:bg-gray-600 disabled:opacity-50" disabled={!!busy} onclick={() => runRebuild(true)}>{busy === 'rebuild' ? 'Reading…' : 'Preview rebuild'}</button>
       {#if rebuildResult?.dry_run && rebuildCount(rebuildResult) > 0}
-        <button class="rounded bg-green-700 px-4 py-2 text-sm font-medium text-white hover:bg-green-600 disabled:opacity-50" disabled={!!busy} onclick={() => runRebuild(false)}>Apply {rebuildCount(rebuildResult)} changes</button>
+        <button class="rounded bg-jade px-4 py-2 text-sm font-medium text-ink hover:bg-jade-hover disabled:opacity-50" disabled={!!busy} onclick={() => runRebuild(false)}>Apply {rebuildCount(rebuildResult)} changes</button>
       {/if}
     </div>
     {#if rebuildResult}

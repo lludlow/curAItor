@@ -40,7 +40,7 @@ class ModelMetadata(BaseModel):
     archive_snapshot: Optional[dict] = None  # Original imported metadata, retained after edits
     group_id: Optional[str] = None  # Shared UUID linking related models (e.g. LLM + mmproj)
     preview_image: Optional[str] = None
-    thumbnail: Optional[str] = None  # Relative path to thumbnail within .gaitor/thumbnails/
+    thumbnail: Optional[str] = None  # Relative path to thumbnail within .curaitor/thumbnails/
     kind: str = "file"  # "file" (standalone payload) or "package" (directory with model.json)
     # Package members, variants, and sources exactly as recorded in model.json.
     package: Optional[dict] = None

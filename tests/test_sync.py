@@ -554,7 +554,7 @@ class TestHostProfileExport:
         resp = client.get("/api/hosts/test-gpu/profile/export")
         assert resp.status_code == 200
         data = resp.json()
-        assert data["gaitor_profile_version"] == 1
+        assert data["curaitor_profile_version"] == 1
         assert data["host_id"] == "test-gpu"
         assert data["models"] == []
         assert isinstance(data["ignore_patterns"], list)
@@ -579,7 +579,7 @@ class TestHostProfileExport:
     def test_export_has_content_disposition(self, client, host_path):
         resp = client.get("/api/hosts/test-gpu/profile/export")
         cd = resp.headers.get("content-disposition", "")
-        assert "gaitor_export.json" in cd
+        assert "curaitor_export.json" in cd
         assert "test-gpu" in cd
 
     def test_export_invalid_host(self, client):
@@ -592,7 +592,7 @@ class TestHostProfilePreview:
 
     def test_preview_all_available(self, client, sample_model, host_path):
         profile = {
-            "gaitor_profile_version": 1,
+            "curaitor_profile_version": 1,
             "host_id": "old-gpu",
             "models": [{"library_model_id": sample_model.id, "library_name": "SDXL Base", "library_relative_path": "checkpoints/sdxl.safetensors"}],
             "ignore_patterns": ["*.log"],
@@ -609,7 +609,7 @@ class TestHostProfilePreview:
     def test_preview_already_synced(self, client, sample_model, host_path):
         sync_model_to_host(sample_model.id, "test-gpu")
         profile = {
-            "gaitor_profile_version": 1,
+            "curaitor_profile_version": 1,
             "models": [{"library_model_id": sample_model.id, "library_name": "SDXL Base", "library_relative_path": "checkpoints/sdxl.safetensors"}],
             "ignore_patterns": [],
         }
@@ -624,7 +624,7 @@ class TestHostProfilePreview:
         import uuid
         fake_id = str(uuid.uuid4())
         profile = {
-            "gaitor_profile_version": 1,
+            "curaitor_profile_version": 1,
             "models": [{"library_model_id": fake_id, "library_name": "Gone Model", "library_relative_path": "gone/model.safetensors"}],
             "ignore_patterns": [],
         }
@@ -637,7 +637,7 @@ class TestHostProfilePreview:
 
     def test_preview_includes_ignore_patterns(self, client, host_path, setup_library):
         profile = {
-            "gaitor_profile_version": 1,
+            "curaitor_profile_version": 1,
             "models": [],
             "ignore_patterns": ["*.tmp", "*.log"],
         }
@@ -904,7 +904,7 @@ class TestHostLayouts:
         assert (host_path / "models/checkpoints/sdxl.safetensors").is_file()
         assert get_sync_status("test-gpu")[0]["status"] == "synced"
 
-    @pytest.mark.parametrize("path", ["../escape", "/absolute", "a/../../escape", ".gaitor/models", "a\\b"])
+    @pytest.mark.parametrize("path", ["../escape", "/absolute", "a/../../escape", ".curaitor/models", "a\\b"])
     def test_rejects_unsafe_destinations(self, host_path, path):
         from backend.services.host_layouts import save_layout
         with pytest.raises(ValueError):

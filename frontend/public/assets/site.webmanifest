@@ -1,12 +1,12 @@
 {
-  "name": "gAItor",
-  "short_name": "gAItor",
-  "description": "AI model library manager and sync tool",
+  "name": "curAItor",
+  "short_name": "curAItor",
+  "description": "Preservation library for local AI models",
   "icons": [
     { "src": "/assets/icon-192x192.webp", "sizes": "192x192", "type": "image/webp" },
     { "src": "/assets/icon-512x512.webp", "sizes": "512x512", "type": "image/webp" }
   ],
-  "theme_color": "#1f2937",
-  "background_color": "#111827",
+  "theme_color": "#223530",
+  "background_color": "#172624",
   "display": "standalone"
 }

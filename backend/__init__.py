@@ -1,1 +1,1 @@
-"""gAItor - AI model library manager and sync tool."""
+"""curAItor - AI model library manager and sync tool."""

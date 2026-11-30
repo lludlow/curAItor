@@ -1,5 +1,5 @@
 /**
- * API client for gAItor backend.
+ * API client for curAItor backend.
  */
 const BASE_URL = '/api';
 

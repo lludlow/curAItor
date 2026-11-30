@@ -1,10 +1,10 @@
 services:
-  gaitor:
+  curaitor:
     build:
       context: .
       dockerfile: Dockerfile
-    image: gaitor:dev
-    container_name: gaitor-dev
+    image: curaitor:dev
+    container_name: curaitor-dev
     environment:
       - PUID=1000
       - PGID=1000

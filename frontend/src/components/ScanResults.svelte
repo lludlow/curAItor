@@ -71,7 +71,7 @@
         {items.length} model{items.length !== 1 ? 's' : ''} found
       </label>
       <div class="flex items-center gap-3">
-        <button class="rounded bg-green-700 px-4 py-2 text-sm font-medium text-white hover:bg-green-600 disabled:opacity-50" onclick={handleCatalog} disabled={cataloging || selectedCount === 0}>
+        <button class="rounded bg-jade px-4 py-2 text-sm font-medium text-ink hover:bg-jade-hover disabled:opacity-50" onclick={handleCatalog} disabled={cataloging || selectedCount === 0}>
           {cataloging ? 'Adding models…' : `Add ${selectedCount} to library`}
         </button>
         <button class="rounded px-2 py-1 text-gray-400 hover:text-gray-200 disabled:opacity-50" aria-label="Dismiss scan results" onclick={onDismiss} disabled={cataloging}>✕</button>

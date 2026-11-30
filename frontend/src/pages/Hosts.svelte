@@ -87,15 +87,15 @@
       error = err.message;
     }
     loading = false;
-    window.addEventListener('gaitor:task-complete', handleTaskComplete);
-    window.addEventListener('gaitor:select-host', handleSelectHostEvent);
-    window.addEventListener('gaitor:task-results', handleTaskResults);
+    window.addEventListener('curaitor:task-complete', handleTaskComplete);
+    window.addEventListener('curaitor:select-host', handleSelectHostEvent);
+    window.addEventListener('curaitor:task-results', handleTaskResults);
   });
 
   onDestroy(() => {
-    window.removeEventListener('gaitor:task-complete', handleTaskComplete);
-    window.removeEventListener('gaitor:select-host', handleSelectHostEvent);
-    window.removeEventListener('gaitor:task-results', handleTaskResults);
+    window.removeEventListener('curaitor:task-complete', handleTaskComplete);
+    window.removeEventListener('curaitor:select-host', handleSelectHostEvent);
+    window.removeEventListener('curaitor:task-results', handleTaskResults);
   });
 
   function handleTaskResults(e) {
@@ -340,7 +340,7 @@
         + String(now.getHours()).padStart(2, '0')
         + String(now.getMinutes()).padStart(2, '0')
         + String(now.getSeconds()).padStart(2, '0');
-      const filename = `${selectedHost.id}_${ts}_gaitor_export.json`;
+      const filename = `${selectedHost.id}_${ts}_curaitor_export.json`;
       const blob = new Blob([JSON.stringify(profile, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -363,7 +363,7 @@
       try {
         const text = await file.text();
         const profile = JSON.parse(text);
-        if (!profile.gaitor_profile_version || !Array.isArray(profile.models)) {
+        if (!profile.curaitor_profile_version || !Array.isArray(profile.models)) {
           error = 'Invalid profile file';
           return;
         }
@@ -536,7 +536,7 @@
             {#if host.disk_total}
               <div class="w-full bg-gray-700 rounded-full h-2 mb-1">
                 <div
-                  class="bg-green-500 h-2 rounded-full"
+                  class="bg-jade h-2 rounded-full"
                   style="width: {usagePercent(host.disk_total, host.disk_free)}%"
                 ></div>
               </div>
@@ -625,7 +625,7 @@
             <h3 class="text-xs uppercase tracking-wider text-gray-500 mb-2 font-semibold">Disk Usage</h3>
             <div class="w-full bg-gray-700 rounded-full h-2 mb-1">
               <div
-                class="bg-green-500 h-2 rounded-full"
+                class="bg-jade h-2 rounded-full"
                 style="width: {usagePercent(selectedHost.disk_total, selectedHost.disk_free)}%"
               ></div>
             </div>
@@ -794,7 +794,7 @@
                         <button class="px-2 py-1 text-xs rounded bg-gray-700 text-gray-300" onclick={() => confirmRemove = null}>Cancel</button>
                       {:else}
                         <button
-                          class="px-2 py-1 text-xs rounded bg-green-700 hover:bg-green-600 text-white disabled:opacity-50 shrink-0"
+                          class="px-2 py-1 text-xs rounded bg-jade hover:bg-jade-hover text-ink disabled:opacity-50 shrink-0"
                           onclick={() => restoreToLibrary(item)}
                           disabled={syncing[item.model_id]}
                         >
@@ -862,7 +862,7 @@
       selectedModel = null;
       selectedHostItem = null;
       onBack();
-      window.dispatchEvent(new CustomEvent('gaitor:select-library-model', { detail: modelId }));
+      window.dispatchEvent(new CustomEvent('curaitor:select-library-model', { detail: modelId }));
     }}
     hostContext={selectedHostItem ? {
       host_id: selectedHost.id,
@@ -1031,7 +1031,7 @@
           {#if validationResults}
             {@const importableCount = validationResults.results.filter(r => r.status === 'ready' || r.status === 'exists').length}
             <button
-              class="px-4 py-2 text-sm rounded-md bg-green-600 hover:bg-green-500 text-white disabled:opacity-50"
+              class="px-4 py-2 text-sm rounded-md bg-jade hover:bg-jade-hover text-ink disabled:opacity-50"
               onclick={executeImport}
               disabled={importing || importableCount === 0}
             >

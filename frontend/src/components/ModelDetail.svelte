@@ -19,11 +19,11 @@
   }
   onMount(() => {
     document.addEventListener('keydown', handleKeydown);
-    window.addEventListener('gaitor:task-complete', handleTaskComplete);
+    window.addEventListener('curaitor:task-complete', handleTaskComplete);
   });
   onDestroy(() => {
     document.removeEventListener('keydown', handleKeydown);
-    window.removeEventListener('gaitor:task-complete', handleTaskComplete);
+    window.removeEventListener('curaitor:task-complete', handleTaskComplete);
   });
 
   // Reload data whenever model changes (e.g. clicking a group member)
@@ -450,7 +450,7 @@
 
         <div class="flex gap-2 pt-2 border-t border-gray-700">
           <button
-            class="px-4 py-2 text-sm rounded text-white transition-colors {hasChanges ? 'bg-green-600 hover:bg-green-500' : 'bg-gray-700 text-gray-500 cursor-not-allowed'}"
+            class="px-4 py-2 text-sm rounded transition-colors {hasChanges ? 'bg-jade hover:bg-jade-hover text-ink' : 'bg-gray-700 text-gray-500 cursor-not-allowed'}"
             onclick={saveEdits}
             disabled={saving || !hasChanges}
           >
@@ -682,7 +682,7 @@
                       <span class="text-xs px-2.5 py-1 rounded text-red-500 shrink-0">Unavailable</span>
                     {:else}
                       <button
-                        class="text-xs px-2.5 py-1 rounded bg-green-700 hover:bg-green-600 text-white disabled:opacity-50 shrink-0"
+                        class="text-xs px-2.5 py-1 rounded bg-jade hover:bg-jade-hover text-ink disabled:opacity-50 shrink-0"
                         onclick={() => syncToHost(hs.host_id)}
                         disabled={syncingTo[hs.host_id]}
                       >

@@ -268,12 +268,12 @@
     }
   }
   onMount(() => {
-    window.addEventListener('gaitor:task-complete', onTaskComplete);
-    window.addEventListener('gaitor:select-library-model', onSelectLibraryModel);
+    window.addEventListener('curaitor:task-complete', onTaskComplete);
+    window.addEventListener('curaitor:select-library-model', onSelectLibraryModel);
   });
   onDestroy(() => {
-    window.removeEventListener('gaitor:task-complete', onTaskComplete);
-    window.removeEventListener('gaitor:select-library-model', onSelectLibraryModel);
+    window.removeEventListener('curaitor:task-complete', onTaskComplete);
+    window.removeEventListener('curaitor:select-library-model', onSelectLibraryModel);
   });
 
   async function handleScan() {
@@ -430,7 +430,7 @@
     <div class="flex items-center justify-between mb-3">
       <h3 class="text-xs uppercase tracking-wider text-gray-500 font-semibold">Categories</h3>
       <button
-        class="w-6 h-6 flex items-center justify-center rounded-full bg-green-700 hover:bg-green-600 text-white text-sm font-bold transition-colors"
+        class="w-6 h-6 flex items-center justify-center rounded-full bg-jade hover:bg-jade-hover text-ink text-sm font-bold transition-colors"
         title="Add category"
         onclick={() => showAddCategory = !showAddCategory}
       >+</button>
@@ -456,7 +456,7 @@
           onkeydown={(e) => e.key === 'Enter' && addNewCategory()}
         />
         <div class="flex gap-1">
-          <button class="flex-1 text-xs px-2 py-1.5 bg-green-700 hover:bg-green-600 text-white rounded" onclick={addNewCategory}>Create</button>
+          <button class="flex-1 text-xs px-2 py-1.5 bg-jade hover:bg-jade-hover text-ink rounded" onclick={addNewCategory}>Create</button>
           <button class="flex-1 text-xs px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded" onclick={() => { showAddCategory = false; newCatId = ''; newCatLabel = ''; }}>Cancel</button>
         </div>
       </div>
@@ -479,7 +479,7 @@
             <p class="text-xs text-gray-400 mb-1">Title: <span class="text-gray-200">{renameCatLabel.trim() || renameCatId.trim()}</span></p>
             <p class="text-xs text-gray-400 mb-2">Folder: <span class="text-gray-200 font-mono">{renameCatId.trim().toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_-]/g, '')}/</span></p>
             <div class="flex gap-1">
-              <button class="flex-1 text-xs px-2 py-1.5 bg-green-700 hover:bg-green-600 text-white rounded" onclick={confirmRenameCategory}>Confirm</button>
+              <button class="flex-1 text-xs px-2 py-1.5 bg-jade hover:bg-jade-hover text-ink rounded" onclick={confirmRenameCategory}>Confirm</button>
               <button class="flex-1 text-xs px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded" onclick={() => confirmingCatRename = false}>Back</button>
             </div>
           {:else}
@@ -488,7 +488,7 @@
             <label class="block text-xs text-gray-500 mb-0.5">Folder</label>
             <input type="text" bind:value={renameCatId} class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs text-gray-200 font-mono mb-2 focus:outline-none focus:border-green-500" />
             <div class="flex gap-1">
-              <button class="flex-1 text-xs px-2 py-1.5 bg-green-700 hover:bg-green-600 text-white rounded" onclick={requestCatRenameConfirm}>Save</button>
+              <button class="flex-1 text-xs px-2 py-1.5 bg-jade hover:bg-jade-hover text-ink rounded" onclick={requestCatRenameConfirm}>Save</button>
               <button class="flex-1 text-xs px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded" onclick={() => renamingCat = null}>Cancel</button>
             </div>
           {/if}
@@ -601,7 +601,7 @@
           {selectMode ? 'Cancel' : 'Select'}
         </button>
         <button
-          class="px-3 py-1.5 text-sm rounded-md bg-green-600 hover:bg-green-500 text-white transition-colors"
+          class="px-3 py-1.5 text-sm rounded-md bg-jade hover:bg-jade-hover text-ink transition-colors"
           onclick={() => onNavigate?.('add')}
         >
           Add Model
@@ -614,7 +614,7 @@
           {scanning ? 'Scanning...' : 'Scan'}
         </button>
         <button
-          class="relative px-3 py-1.5 text-sm rounded-md transition-colors {showFilters ? 'bg-green-700 hover:bg-green-600 text-white' : 'bg-gray-700 hover:bg-gray-600 text-gray-200'}"
+          class="relative px-3 py-1.5 text-sm rounded-md transition-colors {showFilters ? 'bg-jade hover:bg-jade-hover text-ink' : 'bg-gray-700 hover:bg-gray-600 text-gray-200'}"
           onclick={() => showFilters = !showFilters}
           title="Toggle filters"
         >
@@ -622,7 +622,7 @@
             <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
           </svg>
           {#if activeFilterCount > 0}
-            <span class="absolute -top-1.5 -right-1.5 bg-green-500 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{activeFilterCount}</span>
+            <span class="absolute -top-1.5 -right-1.5 bg-jade text-ink text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">{activeFilterCount}</span>
           {/if}
         </button>
       </div>
@@ -682,7 +682,7 @@
             {/each}
           </select>
           <button
-            class="px-3 py-1.5 text-sm rounded bg-green-600 hover:bg-green-500 text-white disabled:opacity-50"
+            class="px-3 py-1.5 text-sm rounded bg-jade hover:bg-jade-hover text-ink disabled:opacity-50"
             onclick={bulkApplyCategory}
             disabled={!bulkCategory}
           >Apply</button>
@@ -699,7 +699,7 @@
             class="bg-gray-900 border border-gray-600 rounded px-3 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-green-500 flex-1"
           />
           <button
-            class="px-3 py-1.5 text-sm rounded bg-green-600 hover:bg-green-500 text-white disabled:opacity-50"
+            class="px-3 py-1.5 text-sm rounded bg-jade hover:bg-jade-hover text-ink disabled:opacity-50"
             onclick={bulkApplyTags}
             disabled={!bulkTagsAdd.trim()}
           >Apply</button>
@@ -750,7 +750,7 @@
                 {#if currentView === 'grid'}
                   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 ml-4">
                     {#each models as model (model.id)}
-                      <div class="relative">{#if selectMode}<button class="absolute top-2 left-2 z-10 w-5 h-5 rounded border-2 flex items-center justify-center text-xs transition-colors {selectedIds.has(model.id) ? 'bg-green-600 border-green-500 text-white' : 'bg-gray-800/80 border-gray-500 text-transparent hover:border-gray-300'}" onclick={(e) => { e.stopPropagation(); toggleSelect(model.id); }}>{selectedIds.has(model.id) ? '\u2713' : ''}</button>{/if}<ModelCard {model} {formatSize} isDuplicate={duplicateIds.has(model.id)} hostCount={hostCounts[model.id] || 0} onSelect={() => selectMode ? toggleSelect(model.id) : (selectedModel = model)} /></div>
+                      <div class="relative">{#if selectMode}<button class="absolute top-2 left-2 z-10 w-5 h-5 rounded border-2 flex items-center justify-center text-xs transition-colors {selectedIds.has(model.id) ? 'bg-jade border-jade text-ink' : 'bg-gray-800/80 border-gray-500 text-transparent hover:border-gray-300'}" onclick={(e) => { e.stopPropagation(); toggleSelect(model.id); }}>{selectedIds.has(model.id) ? '\u2713' : ''}</button>{/if}<ModelCard {model} {formatSize} isDuplicate={duplicateIds.has(model.id)} hostCount={hostCounts[model.id] || 0} onSelect={() => selectMode ? toggleSelect(model.id) : (selectedModel = model)} /></div>
                     {/each}
                   </div>
                 {:else}
@@ -774,7 +774,7 @@
             {#if currentView === 'grid'}
               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 mb-4">
                 {#each models as model (model.id)}
-                  <div class="relative">{#if selectMode}<button class="absolute top-2 left-2 z-10 w-5 h-5 rounded border-2 flex items-center justify-center text-xs transition-colors {selectedIds.has(model.id) ? 'bg-green-600 border-green-500 text-white' : 'bg-gray-800/80 border-gray-500 text-transparent hover:border-gray-300'}" onclick={(e) => { e.stopPropagation(); toggleSelect(model.id); }}>{selectedIds.has(model.id) ? '\u2713' : ''}</button>{/if}<ModelCard {model} {formatSize} isDuplicate={duplicateIds.has(model.id)} hostCount={hostCounts[model.id] || 0} onSelect={() => selectMode ? toggleSelect(model.id) : (selectedModel = model)} /></div>
+                  <div class="relative">{#if selectMode}<button class="absolute top-2 left-2 z-10 w-5 h-5 rounded border-2 flex items-center justify-center text-xs transition-colors {selectedIds.has(model.id) ? 'bg-jade border-jade text-ink' : 'bg-gray-800/80 border-gray-500 text-transparent hover:border-gray-300'}" onclick={(e) => { e.stopPropagation(); toggleSelect(model.id); }}>{selectedIds.has(model.id) ? '\u2713' : ''}</button>{/if}<ModelCard {model} {formatSize} isDuplicate={duplicateIds.has(model.id)} hostCount={hostCounts[model.id] || 0} onSelect={() => selectMode ? toggleSelect(model.id) : (selectedModel = model)} /></div>
                 {/each}
               </div>
             {:else}
@@ -799,7 +799,7 @@
         {#if currentView === 'grid'}
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {#each filteredModels as model (model.id)}
-              <div class="relative">{#if selectMode}<button class="absolute top-2 left-2 z-10 w-5 h-5 rounded border-2 flex items-center justify-center text-xs transition-colors {selectedIds.has(model.id) ? 'bg-green-600 border-green-500 text-white' : 'bg-gray-800/80 border-gray-500 text-transparent hover:border-gray-300'}" onclick={(e) => { e.stopPropagation(); toggleSelect(model.id); }}>{selectedIds.has(model.id) ? '\u2713' : ''}</button>{/if}<ModelCard {model} {formatSize} isDuplicate={duplicateIds.has(model.id)} hostCount={hostCounts[model.id] || 0} onSelect={() => selectMode ? toggleSelect(model.id) : (selectedModel = model)} /></div>
+              <div class="relative">{#if selectMode}<button class="absolute top-2 left-2 z-10 w-5 h-5 rounded border-2 flex items-center justify-center text-xs transition-colors {selectedIds.has(model.id) ? 'bg-jade border-jade text-ink' : 'bg-gray-800/80 border-gray-500 text-transparent hover:border-gray-300'}" onclick={(e) => { e.stopPropagation(); toggleSelect(model.id); }}>{selectedIds.has(model.id) ? '\u2713' : ''}</button>{/if}<ModelCard {model} {formatSize} isDuplicate={duplicateIds.has(model.id)} hostCount={hostCounts[model.id] || 0} onSelect={() => selectMode ? toggleSelect(model.id) : (selectedModel = model)} /></div>
             {/each}
           </div>
         {:else}
@@ -838,7 +838,7 @@
             Scan Library Directory
           </button>
           <button
-            class="px-4 py-2 text-sm rounded-md bg-green-600 hover:bg-green-500 text-white transition-colors"
+            class="px-4 py-2 text-sm rounded-md bg-jade hover:bg-jade-hover text-ink transition-colors"
             onclick={() => onNavigate?.('add')}
           >
             Add Model
@@ -967,7 +967,7 @@
     onUpdated={handleModelUpdated}
     onDelete={handleDelete}
     onSelectModel={(id) => { const m = modelList.find(x => x.id === id); if (m) selectedModel = m; }}
-    onNavigateHost={(hostId) => { selectedModel = null; onNavigate('hosts'); window.dispatchEvent(new CustomEvent('gaitor:select-host', { detail: hostId })); }}
+    onNavigateHost={(hostId) => { selectedModel = null; onNavigate('hosts'); window.dispatchEvent(new CustomEvent('curaitor:select-host', { detail: hostId })); }}
   />
 {/if}
 

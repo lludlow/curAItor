@@ -1,39 +1,39 @@
 <script>
   import ToastContainer from './ToastContainer.svelte';
-  import logoUrl from '../assets/gaitor-logo.png';
+  import logoUrl from '../assets/curaitor-logo.png';
 
   let { children: content, currentPage, navigate } = $props();
 </script>
 
-<div class="min-h-screen bg-gray-900 text-gray-100">
+<div class="min-h-screen bg-ink text-parchment">
   <!-- Header -->
-  <header class="bg-gray-800 border-b border-gray-700 px-6 py-3 flex items-center justify-between">
+  <header class="bg-evergreen border-b border-gray-700 px-6 py-3 flex items-center justify-between">
     <button class="flex items-center gap-3 hover:opacity-80 transition-opacity" onclick={() => navigate('library')}>
-      <img src={logoUrl} alt="gAItor logo" class="h-10 w-10 rounded-full" />
-      <h1 class="text-xl font-bold text-green-400">gAItor</h1>
+      <img src={logoUrl} alt="" class="h-10 w-10" />
+      <h1 class="font-serif text-2xl font-semibold tracking-tight text-parchment">cur<span class="text-brass">AI</span>tor</h1>
     </button>
     <nav class="flex items-center gap-4">
       <button
-        class="px-3 py-1.5 text-sm rounded-md transition-colors {currentPage === 'library' ? 'bg-gray-700 text-gray-200' : 'hover:bg-gray-700 text-gray-400'}"
+        class="px-3 py-1.5 text-sm border-b-2 transition-colors {currentPage === 'library' ? 'border-brass text-parchment' : 'border-transparent text-sage hover:text-parchment'}"
         onclick={() => navigate('library')}
       >
         Library
       </button>
       <button
-        class="px-3 py-1.5 text-sm rounded-md transition-colors {currentPage === 'hosts' ? 'bg-gray-700 text-gray-200' : 'hover:bg-gray-700 text-gray-400'}"
+        class="px-3 py-1.5 text-sm border-b-2 transition-colors {currentPage === 'hosts' ? 'border-brass text-parchment' : 'border-transparent text-sage hover:text-parchment'}"
         onclick={() => navigate('hosts')}
       >
         Hosts
       </button>
       <button
-        class="px-3 py-1.5 text-sm rounded-md transition-colors {currentPage === 'bookmarks' ? 'bg-gray-700 text-gray-200' : 'hover:bg-gray-700 text-gray-400'}"
+        class="px-3 py-1.5 text-sm border-b-2 transition-colors {currentPage === 'bookmarks' ? 'border-brass text-parchment' : 'border-transparent text-sage hover:text-parchment'}"
         onclick={() => navigate('bookmarks')}
       >
         Bookmarks
       </button>
       <div class="w-px h-6 bg-gray-600"></div>
       <button
-        class="p-1.5 rounded-md transition-colors {currentPage === 'settings' ? 'bg-gray-700 text-gray-200' : 'hover:bg-gray-700 text-gray-400'}"
+        class="p-1.5 rounded-md transition-colors {currentPage === 'settings' ? 'text-brass' : 'text-sage hover:text-parchment'}"
         title="Settings"
         aria-label="Settings"
         onclick={() => navigate('settings')}

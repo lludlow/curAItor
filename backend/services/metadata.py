@@ -70,7 +70,7 @@ def _read_json(path: Path) -> Optional[dict | list]:
 
 
 def ensure_metadata_dir() -> bool:
-    """Ensure the .gaitor directory structure exists. Returns True if it was freshly created."""
+    """Ensure the .curaitor directory structure exists. Returns True if it was freshly created."""
     fresh = not METADATA_DIR.exists()
     METADATA_DIR.mkdir(parents=True, exist_ok=True)
     MODELS_DIR.mkdir(parents=True, exist_ok=True)

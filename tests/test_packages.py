@@ -63,9 +63,9 @@ def lib(tmp_path, monkeypatch):
     root.mkdir()
     monkeypatch.setattr(config, "LIBRARY_PATH", root)
     monkeypatch.setattr(config, "HUGGINGFACE_TOKEN", "")
-    for name, relative in {"METADATA_DIR": ".gaitor", "MODELS_DIR": ".gaitor/models",
-                           "THUMBNAILS_DIR": ".gaitor/thumbnails", "INDEX_FILE": ".gaitor/index.json",
-                           "CONFIG_FILE": ".gaitor/config.json", "CATEGORIES_FILE": ".gaitor/categories.json"}.items():
+    for name, relative in {"METADATA_DIR": ".curaitor", "MODELS_DIR": ".curaitor/models",
+                           "THUMBNAILS_DIR": ".curaitor/thumbnails", "INDEX_FILE": ".curaitor/index.json",
+                           "CONFIG_FILE": ".curaitor/config.json", "CATEGORIES_FILE": ".curaitor/categories.json"}.items():
         monkeypatch.setattr(metadata, name, root / relative)
     metadata.initialize_library()
     return root
@@ -287,7 +287,7 @@ def test_variant_format_edits_survive_refresh_and_rebuild(lib):
                 {"runtime": "llama.cpp", "basis": "user-verified"}]
     packages.set_variant_format(model.id, variant_id, {"precision": "S (2.4 bpw)", "compatible_runtimes": runtimes})
     asyncio.run(packages.refresh_package(model.id))
-    shutil.rmtree(lib / ".gaitor")
+    shutil.rmtree(lib / ".curaitor")
     metadata.initialize_library()
     portable_catalog.rebuild_catalog()
     rebuilt = metadata.load_model(model.id)
@@ -324,7 +324,7 @@ def test_move_rename_delete_and_rebuild_packages(lib):
     renamed = metadata.load_model(model.id)
     assert renamed.relative_path == "llm/qwen/My_Qwen"
 
-    shutil.rmtree(lib / ".gaitor")
+    shutil.rmtree(lib / ".curaitor")
     metadata.initialize_library()
     assert portable_catalog.rebuild_catalog()["imported"] == 1
     assert metadata.load_model(model.id).name == "My Qwen"
@@ -391,7 +391,7 @@ def test_failed_addition_keeps_the_previous_manifest(lib, monkeypatch):
         acquire("unsloth/Qwen-GGUF", A, folder("BF16"))
     assert (lib / model.relative_path / "model.json").read_bytes() == before
     assert not (lib / model.relative_path / "BF16").exists()  # withdrawn
-    assert not list((lib / ".gaitor/transfers").iterdir())
+    assert not list((lib / ".curaitor/transfers").iterdir())
 
 
 def test_api_inspect_propose_and_collision(lib):
@@ -415,9 +415,9 @@ def test_api_inspect_propose_and_collision(lib):
 
 def test_scanned_package_folder_catalogs_from_its_manifest(lib):
     model = acquire("unsloth/Qwen-GGUF", A, ["Q8_0/Qwen-Q8_0.gguf"])
-    shutil.rmtree(lib / ".gaitor")
+    shutil.rmtree(lib / ".curaitor")
     metadata.initialize_library()
-    for path in list((lib / ".gaitor/models").glob("*.json")):
+    for path in list((lib / ".curaitor/models").glob("*.json")):
         path.unlink()
     metadata.rebuild_index()
     scanned = library.scan_for_untracked()

@@ -1,6 +1,6 @@
 """Offline, resumable migration from imported archive packages to category folders.
 
-Run --plan first. Stop gAItor before --apply or --rollback. No model code or network
+Run --plan first. Stop curAItor before --apply or --rollback. No model code or network
 requests are used. The original manifests, catalog records, and every source file
 are preserved. All data files are SHA-256 checked before and after relocation.
 """
@@ -68,7 +68,7 @@ def make_plan(root, migration_id=None):
     migration_id = migration_id or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     if not re.fullmatch(r'[a-zA-Z0-9_-]+', migration_id):
         raise ValueError('Invalid migration ID')
-    models_dir = root / '.gaitor/models'
+    models_dir = root / '.curaitor/models'
     model_paths = sorted(models_dir.glob('*.json'))
     models = [(path, json.loads(path.read_text())) for path in model_paths]
     legacy = [(path, model) for path, model in models
@@ -80,10 +80,10 @@ def make_plan(root, migration_id=None):
             'catalog_ids': sorted(model['id'] for _, model in models),
             'catalog_sha256': {path.name: digest(path) for path, _ in models},
             'catalog_info': {path.name: file_record(path) for path, _ in models},
-            'index_info': file_record(root / '.gaitor/index.json') if (root / '.gaitor/index.json').exists() else None,
+            'index_info': file_record(root / '.curaitor/index.json') if (root / '.curaitor/index.json').exists() else None,
             'models': [], 'directories': {}, 'weight_bytes': 0, 'support_bytes': 0}
     claimed_files = set()
-    occupied = {model['relative_path'] for _, model in models if (model.get('archive_manifest_path') or '').startswith('.gaitor/') or not model.get('archive_manifest_path')}
+    occupied = {model['relative_path'] for _, model in models if (model.get('archive_manifest_path') or '').startswith('.curaitor/') or not model.get('archive_manifest_path')}
     targets = set()
     entries = set()
     for catalog_path, model in legacy:
@@ -122,7 +122,7 @@ def make_plan(root, migration_id=None):
         if target in targets or target in occupied or inside(root, target).exists():
             raise ValueError('Could not choose a unique destination')
         targets.add(target)
-        supporting = str(Path('.gaitor/supporting') / model['id'] / ('imported-' + migration_id))
+        supporting = str(Path('.curaitor/supporting') / model['id'] / ('imported-' + migration_id))
         if inside(root, supporting).exists():
             raise ValueError('Source capture destination already exists')
         files = []
@@ -230,10 +230,10 @@ def _backup(root, plan, journal):
     temporary = journal / 'backup.pending'
     if temporary.exists():
         shutil.rmtree(temporary)
-    shutil.copytree(root / '.gaitor/models', temporary / 'models')
+    shutil.copytree(root / '.curaitor/models', temporary / 'models')
     for name in ('index.json', 'config.json', 'categories.json'):
-        if (root / '.gaitor' / name).is_file():
-            shutil.copy2(root / '.gaitor' / name, temporary / name)
+        if (root / '.curaitor' / name).is_file():
+            shutil.copy2(root / '.curaitor' / name, temporary / name)
     for filename, expected in plan['catalog_sha256'].items():
         if digest(temporary / 'models' / filename) != expected:
             raise ValueError('Catalog changed during backup')
@@ -246,7 +246,7 @@ def _validate_plan(plan):
     for item in plan['models']:
         if not re.fullmatch(r'[0-9a-f-]{36}', item['id']):
             raise ValueError('Invalid planned model ID')
-        expected = str(Path('.gaitor/supporting') / item['id'] / ('imported-' + plan['migration_id']))
+        expected = str(Path('.curaitor/supporting') / item['id'] / ('imported-' + plan['migration_id']))
         if item['supporting'] != expected:
             raise ValueError('Unexpected supporting-file destination')
         category = item['before']['category']
@@ -266,17 +266,17 @@ def _validate_plan(plan):
 def apply_plan(root, plan, progress=None):
     _validate_plan(plan)
     root = Path(root).resolve()
-    journal = root / '.gaitor/migrations' / plan['migration_id']
+    journal = root / '.curaitor/migrations' / plan['migration_id']
     journal.mkdir(parents=True, exist_ok=True)
     journal.chmod(0o700)
     _backup(root, plan, journal)
     atomic_json(journal / 'plan.json', plan)
-    current_ids = sorted(p.stem for p in (root / '.gaitor/models').glob('*.json'))
+    current_ids = sorted(p.stem for p in (root / '.curaitor/models').glob('*.json'))
     if current_ids != plan['catalog_ids']:
         raise ValueError('Catalog membership changed after planning')
     count = 0
     for item in plan['models']:
-        catalog_path = root / '.gaitor/models' / (item['id'] + '.json')
+        catalog_path = root / '.curaitor/models' / (item['id'] + '.json')
         current = json.loads(catalog_path.read_text())
         after = _after_record(item, plan)
         if current not in (item['before'], after):
@@ -323,10 +323,10 @@ def apply_plan(root, plan, progress=None):
         atomic_json(journal / 'state.json', {'status': 'running', 'models_complete': count, 'models_total': len(plan['models'])})
         if progress:
             progress({'phase': 'model-complete', 'models_complete': count, 'models_total': len(plan['models'])})
-    index = [json.loads(path.read_text()) for path in sorted((root / '.gaitor/models').glob('*.json'))]
-    atomic_json(root / '.gaitor/index.json', index, 0o644)
+    index = [json.loads(path.read_text()) for path in sorted((root / '.curaitor/models').glob('*.json'))]
+    atomic_json(root / '.curaitor/index.json', index, 0o644)
     if os.geteuid() == 0:
-        os.chown(root / '.gaitor/index.json', plan['owner']['uid'], plan['owner']['gid'])
+        os.chown(root / '.curaitor/index.json', plan['owner']['uid'], plan['owner']['gid'])
     for relative in sorted(plan['directories'], key=lambda p: len(Path(p).parts), reverse=True):
         directory = inside(root, relative)
         if directory.is_dir() and not any(directory.iterdir()):
@@ -340,10 +340,10 @@ def apply_plan(root, plan, progress=None):
 def rollback_plan(root, plan):
     _validate_plan(plan)
     root = Path(root).resolve()
-    journal = root / '.gaitor/migrations' / plan['migration_id']
+    journal = root / '.curaitor/migrations' / plan['migration_id']
     # Preflight every moved file and catalog record before changing anything.
     for item in plan['models']:
-        current = json.loads((root / '.gaitor/models' / (item['id'] + '.json')).read_text())
+        current = json.loads((root / '.curaitor/models' / (item['id'] + '.json')).read_text())
         if current not in (item['before'], _after_record(item, plan)):
             raise ValueError('Catalog was edited after migration; automatic rollback would overwrite edits')
         for record in item['files']:
@@ -364,10 +364,10 @@ def rollback_plan(root, plan):
             if os.geteuid() == 0:
                 os.chown(source, record['uid'], record['gid'])
         backup_path = journal / 'backup/models' / (item['id'] + '.json')
-        shutil.copy2(backup_path, root / '.gaitor/models' / backup_path.name)
+        shutil.copy2(backup_path, root / '.curaitor/models' / backup_path.name)
         if os.geteuid() == 0:
             info = plan['catalog_info'][backup_path.name]
-            os.chown(root / '.gaitor/models' / backup_path.name, info['uid'], info['gid'])
+            os.chown(root / '.curaitor/models' / backup_path.name, info['uid'], info['gid'])
     for relative, info in sorted(plan['directories'].items(), key=lambda pair: len(Path(pair[0]).parts), reverse=True):
         path = inside(root, relative)
         if path.exists():
@@ -375,10 +375,10 @@ def rollback_plan(root, plan):
             if os.geteuid() == 0:
                 os.chown(path, info['uid'], info['gid'])
     if (journal / 'backup/index.json').exists():
-        shutil.copy2(journal / 'backup/index.json', root / '.gaitor/index.json')
+        shutil.copy2(journal / 'backup/index.json', root / '.curaitor/index.json')
         if os.geteuid() == 0 and plan.get('index_info'):
             info = plan['index_info']
-            os.chown(root / '.gaitor/index.json', info['uid'], info['gid'])
+            os.chown(root / '.curaitor/index.json', info['uid'], info['gid'])
     atomic_json(journal / 'state.json', {'status': 'rolled-back'})
     return {'status': 'rolled-back', 'models': len(plan['models'])}
 
@@ -394,9 +394,9 @@ def main():
     args = parser.parse_args()
     if args.apply or args.rollback:
         if not args.offline_confirmed or (args.apply and args.rollback):
-            parser.error('Stop gAItor first, confirm --offline-confirmed, and choose apply OR rollback')
+            parser.error('Stop curAItor first, confirm --offline-confirmed, and choose apply OR rollback')
         import fcntl
-        lock_path = args.root / '.gaitor/.layout-migration.lock'
+        lock_path = args.root / '.curaitor/.layout-migration.lock'
         with lock_path.open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             plan = json.loads(args.plan.read_text())

@@ -12,9 +12,9 @@ from backend.services.library import update_model_metadata
 @pytest.fixture
 def archive(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LIBRARY_PATH", tmp_path)
-    for name, relative in {"METADATA_DIR": ".gaitor", "MODELS_DIR": ".gaitor/models",
-                           "THUMBNAILS_DIR": ".gaitor/thumbnails", "INDEX_FILE": ".gaitor/index.json",
-                           "CONFIG_FILE": ".gaitor/config.json", "CATEGORIES_FILE": ".gaitor/categories.json"}.items():
+    for name, relative in {"METADATA_DIR": ".curaitor", "MODELS_DIR": ".curaitor/models",
+                           "THUMBNAILS_DIR": ".curaitor/thumbnails", "INDEX_FILE": ".curaitor/index.json",
+                           "CONFIG_FILE": ".curaitor/config.json", "CATEGORIES_FILE": ".curaitor/categories.json"}.items():
         monkeypatch.setattr(metadata, name, tmp_path / relative)
     entry = tmp_path / "library/lora/example/v1"
     entry.mkdir(parents=True)

@@ -1,5 +1,5 @@
 """
-Utility functions for gAItor.
+Utility functions for curAItor.
 """
 import re
 from datetime import datetime

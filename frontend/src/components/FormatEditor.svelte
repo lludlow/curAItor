@@ -109,7 +109,7 @@
     </div>
     {#if error}<p class="text-xs text-red-400" role="alert">{error}</p>{/if}
     <div class="flex gap-2">
-      <button class="rounded bg-green-700 px-3 py-1 text-xs text-white hover:bg-green-600 disabled:opacity-50" disabled={saving} onclick={save}>{saving ? 'Saving…' : 'Save format'}</button>
+      <button class="rounded bg-jade px-3 py-1 text-xs text-ink hover:bg-jade-hover disabled:opacity-50" disabled={saving} onclick={save}>{saving ? 'Saving…' : 'Save format'}</button>
       <button class="rounded px-3 py-1 text-xs text-gray-400 hover:text-gray-200" onclick={() => editing = false}>Cancel</button>
     </div>
   </div>
