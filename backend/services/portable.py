@@ -35,6 +35,7 @@ PACKAGE_ASSETS = MANIFEST_NAME + ASSETS_SUFFIX
 RELATIONSHIP_BASES = {"publisher", "user-selected"}
 PRIMARY_SOURCE = "primary"
 PAYLOAD_FILE_ID = "payload"
+CARD_ROLES = {"thumbnail", "thumbnail-video"}  # catalog card images, not source material
 FILE_ROLES = {"weights", "vision-projector", "config", "tokenizer", "chat-template",
               "shard-index", "license", "other"}
 VERIFICATION_STATUSES = {"verified", "mismatch", "unverified", "no-published-hash"}
@@ -530,7 +531,7 @@ def supporting_from_preservation(preservation: dict | None, base: str) -> list[d
 
 def preservation_from_document(doc: dict, base: str) -> dict | None:
     """Rebuild the catalog's capture view with library-relative paths."""
-    supporting = [s for s in doc.get("supporting") or [] if s.get("role") != "thumbnail"]
+    supporting = [s for s in doc.get("supporting") or [] if s.get("role") not in CARD_ROLES]
     meta = doc.get("source_metadata") or {}
     if not supporting and not meta and not doc.get("usage"):
         return None
@@ -559,7 +560,7 @@ def preservation_from_document(doc: dict, base: str) -> dict | None:
     return view
 
 
-def _overlay_common(doc: dict, model, thumbnail_ref: str | None) -> None:
+def _overlay_common(doc: dict, model, thumbnail_ref: str | None, thumbnail_video_ref: str | None = None) -> None:
     """Fields shared by sidecars and manifests: metadata, supporting, usage, extensions."""
     metadata = dict(doc.get("metadata") or {})
     metadata.update(name=model.name, category=model.category, description=model.description or "",
@@ -573,6 +574,9 @@ def _overlay_common(doc: dict, model, thumbnail_ref: str | None) -> None:
     supporting = supporting_from_preservation(preservation, reference_base(model.kind, model.relative_path))
     if thumbnail_ref:
         supporting.append({"role": "thumbnail", "label": "Thumbnail", "path": thumbnail_ref, "status": "available"})
+    if thumbnail_video_ref:
+        supporting.append({"role": "thumbnail-video", "label": "Thumbnail clip", "path": thumbnail_video_ref,
+                           "status": "available"})
     if supporting:
         doc["supporting"] = supporting
     else:
@@ -602,10 +606,12 @@ def _overlay_common(doc: dict, model, thumbnail_ref: str | None) -> None:
     doc["extensions"] = extensions
 
 
-def build_document(model, existing: dict | None, *, thumbnail_ref: str | None = None) -> dict:
+def build_document(model, existing: dict | None, *, thumbnail_ref: str | None = None,
+                   thumbnail_video_ref: str | None = None) -> dict:
     """Overlay a catalog record onto an existing document, preserving unknown fields."""
     if model.kind == "package":
-        return build_package_document(model, existing, thumbnail_ref=thumbnail_ref)
+        return build_package_document(model, existing, thumbnail_ref=thumbnail_ref,
+                                      thumbnail_video_ref=thumbnail_video_ref)
     doc = copy.deepcopy(existing) if existing else {}
     doc["schema"] = SCHEMA
     doc["schema_version"] = SCHEMA_VERSION
@@ -672,11 +678,12 @@ def build_document(model, existing: dict | None, *, thumbnail_ref: str | None = 
         doc["format"] = model.format
     else:
         doc.pop("format", None)
-    _overlay_common(doc, model, thumbnail_ref)
+    _overlay_common(doc, model, thumbnail_ref, thumbnail_video_ref)
     return doc
 
 
-def build_package_document(model, existing: dict | None, *, thumbnail_ref: str | None = None) -> dict:
+def build_package_document(model, existing: dict | None, *, thumbnail_ref: str | None = None,
+                           thumbnail_video_ref: str | None = None) -> dict:
     """Manifest from a package's catalog record; members and variants are stored verbatim."""
     doc = copy.deepcopy(existing) if existing else {}
     doc["schema"] = SCHEMA
@@ -690,7 +697,7 @@ def build_package_document(model, existing: dict | None, *, thumbnail_ref: str |
         doc.pop("sources", None)
     doc["files"] = copy.deepcopy(package.get("files") or [])
     doc["variants"] = copy.deepcopy(package.get("variants") or [])
-    _overlay_common(doc, model, thumbnail_ref)
+    _overlay_common(doc, model, thumbnail_ref, thumbnail_video_ref)
     return doc
 
 

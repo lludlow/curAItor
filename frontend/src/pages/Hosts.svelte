@@ -754,6 +754,7 @@
                     category: item.category || 'other',
                     size: item.size,
                     thumbnail: item.thumbnail || null,
+                    thumbnail_video: item.thumbnail_video || null,
                     hash: item.hash || null,
                     base_model: item.base_model || null,
                   }}

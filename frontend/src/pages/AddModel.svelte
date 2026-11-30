@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { addToast } from '../lib/stores.js';
-  import { formatSize } from '../lib/utils.js';
+  import { formatSize, isVideoUrl } from '../lib/utils.js';
   import HfPackagePicker from '../components/HfPackagePicker.svelte';
 
   let { onBack, prefill, onPrefillConsumed } = $props();
@@ -25,6 +25,8 @@
   let retrieveSubfolder = $state('');
   let retrieveBaseModel = $state('');
   let retrieveThumbnailUrl = $state('');
+  let retrieveThumbnailType = $state(null);
+  const thumbnailIsVideo = $derived(isVideoUrl(retrieveThumbnailUrl, retrieveThumbnailType));
 
   const civitaiTypeMap = {
     'Checkpoint': 'checkpoints',
@@ -76,6 +78,7 @@
       retrieveDescription = prefill.description || '';
       retrieveBaseModel = prefill.base_model || '';
       retrieveThumbnailUrl = prefill.thumbnail_url || '';
+      retrieveThumbnailType = null;
       if (prefill.target_category) retrieveCategory = prefill.target_category;
       if (prefill.bookmark_id) promotingBookmarkId = prefill.bookmark_id;
       onPrefillConsumed?.();
@@ -108,6 +111,7 @@
       retrieveDescription = '';
       retrieveBaseModel = '';
       retrieveThumbnailUrl = '';
+      retrieveThumbnailType = null;
     }
     retrieveFilename = '';
     retrieveSubfolder = '';
@@ -125,14 +129,15 @@
     resolving = false;
   }
 
-  function selectFile(file, previewUrl = null, baseModel = null) {
-    selectedFile = { ...file, previewUrl };
+  function selectFile(file, preview = null, baseModel = null) {
+    selectedFile = { ...file, previewUrl: preview?.url || null };
     retrieveName = file.filename.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' ');
     retrieveFilename = file.filename;
     if (resolved?.model_info?.name) {
       retrieveName = resolved.model_info.name;
     }
-    retrieveThumbnailUrl = previewUrl || resolved?.preview_url || '';
+    retrieveThumbnailUrl = preview?.url || resolved?.preview_url || '';
+    retrieveThumbnailType = preview?.url ? (preview.type || null) : (resolved?.preview_type || null);
     retrieveBaseModel = baseModel || '';
   }
 
@@ -148,6 +153,7 @@
         description: retrieveDescription || undefined,
         provider: resolved?.provider || 'url',
         thumbnail_url: retrieveThumbnailUrl || undefined,
+        thumbnail_type: retrieveThumbnailUrl && retrieveThumbnailType ? retrieveThumbnailType : undefined,
         subfolder: retrieveSubfolder || undefined,
         base_model: retrieveBaseModel || undefined,
         page_url: url || undefined,
@@ -173,6 +179,7 @@
       retrieveSubfolder = '';
       retrieveBaseModel = '';
       retrieveThumbnailUrl = '';
+      retrieveThumbnailType = null;
     } catch (err) {
       retrieveError = err.message;
     }
@@ -190,6 +197,7 @@
     retrieveSubfolder = '';
     retrieveBaseModel = '';
     retrieveThumbnailUrl = '';
+    retrieveThumbnailType = null;
   }
 
   // --- Upload functions ---
@@ -321,7 +329,10 @@
     {#if resolved}
       <div class="bg-gray-800 border border-gray-700 rounded-lg p-5 mb-6">
         <div class="flex items-start gap-4">
-          {#if resolved.preview_url}
+          {#if resolved.preview_url && isVideoUrl(resolved.preview_url, resolved.preview_type)}
+            <video src={resolved.preview_url} aria-label="Preview" autoplay muted loop playsinline disablepictureinpicture
+                   class="w-48 h-48 object-cover rounded-lg border border-gray-700 shrink-0"></video>
+          {:else if resolved.preview_url}
             <img src={resolved.preview_url} alt="Preview" class="w-48 h-48 object-cover rounded-lg border border-gray-700 shrink-0" />
           {/if}
           <div class="flex-1 min-w-0">
@@ -368,11 +379,11 @@
                 <div class="mb-3">
                   <p class="text-gray-400 text-sm font-medium mb-1">{version.name} ({version.base_model})</p>
                   {#each version.files as file}
-                    {@const previewUrl = version.images?.[0] || resolved.preview_url || null}
+                    {@const preview = version.images?.[0] || null}
                     <button
                       class="w-full flex items-center justify-between px-3 py-2 rounded text-sm transition-colors
                         {selectedFile?.download_url === file.download_url ? 'bg-green-900/30 border border-green-700' : 'bg-gray-900 hover:bg-gray-700'}"
-                      onclick={() => selectFile({ filename: file.name, download_url: file.download_url, size: file.size, model_id: resolved.model_id, version_id: version.id, file_id: file.id }, previewUrl, version.base_model)}
+                      onclick={() => selectFile({ filename: file.name, download_url: file.download_url, size: file.size, model_id: resolved.model_id, version_id: version.id, file_id: file.id }, preview, version.base_model)}
                     >
                       <span class="text-gray-200 font-mono text-xs">{file.name}</span>
                       <span class="text-gray-500 text-xs">{formatSize(file.size)}</span>
@@ -467,13 +478,18 @@
             <label class="block text-xs text-gray-400 mb-1">Thumbnail</label>
             {#if retrieveThumbnailUrl}
               <div class="flex items-center gap-3">
-                <img src={retrieveThumbnailUrl} alt="Thumbnail" class="w-16 h-16 object-cover rounded border border-gray-700" />
+                {#if thumbnailIsVideo}
+                  <video src={retrieveThumbnailUrl} aria-label="Thumbnail" autoplay muted loop playsinline disablepictureinpicture
+                         class="w-16 h-16 object-cover rounded border border-gray-700"></video>
+                {:else}
+                  <img src={retrieveThumbnailUrl} alt="Thumbnail" class="w-16 h-16 object-cover rounded border border-gray-700" />
+                {/if}
                 <div class="flex-1 min-w-0">
                   <p class="text-xs text-gray-500 truncate">{retrieveThumbnailUrl}</p>
                 </div>
                 <button
                   class="text-xs text-red-400 hover:text-red-300 shrink-0"
-                  onclick={() => retrieveThumbnailUrl = ''}
+                  onclick={() => { retrieveThumbnailUrl = ''; retrieveThumbnailType = null; }}
                 >Remove</button>
               </div>
             {:else}

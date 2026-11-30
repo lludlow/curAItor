@@ -168,7 +168,8 @@ async def get_model_info(model_id: str) -> dict:
                     for f in v.get("files", [])
                 ],
                 "images": [
-                    img.get("url", "") for img in v.get("images", [])[:3]
+                    {"url": img["url"], "type": img.get("type") or "image"}
+                    for img in v.get("images", [])[:3] if img.get("url")
                 ],
             }
             for v in versions

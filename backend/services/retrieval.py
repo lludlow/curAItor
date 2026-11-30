@@ -9,14 +9,10 @@ from urllib.parse import urlsplit, quote
 import os
 import shutil
 import uuid
-from io import BytesIO
 from pathlib import Path
 from typing import Optional, Callable
 
 import httpx
-from PIL import Image
-
-Image.MAX_IMAGE_PIXELS = 25_000_000  # ~5000x5000, prevent decompression bombs
 
 from .. import config
 from ..utils import get_now, to_iso, safe_resolve, sanitize_filename
@@ -24,7 +20,7 @@ from ..schemas.model import ModelMetadata, ModelSource
 from .metadata import ensure_metadata_dir, THUMBNAILS_DIR
 from .portable import assets_path, marker_path, sidecar_path
 from .portable_catalog import publish_staged_bundle, record_verification, transfers_dir
-from . import huggingface, civitai
+from . import huggingface, civitai, thumbnails
 from .preservation import capture_material
 from .descriptions import _prose
 
@@ -84,22 +80,16 @@ async def resolve_url(url: str) -> dict:
                 raise ValueError("The selected Civitai version is not present in the model response")
 
         # Extract first preview image if available
-        preview_url = None
+        preview = next((img for v in info.get("versions", []) for img in v.get("images", [])), None)
         model_type = info.get("type", "")
-        for v in info.get("versions", []):
-            for img_url in v.get("images", []):
-                if img_url:
-                    preview_url = img_url
-                    break
-            if preview_url:
-                break
 
         return {
             "provider": "civitai",
             "model_id": parsed["model_id"],
             "version_id": parsed.get("version_id"),
             "model_info": info,
-            "preview_url": preview_url,
+            "preview_url": preview["url"] if preview else None,
+            "preview_type": preview["type"] if preview else None,
             "model_type": model_type,
             "description": _prose(info.get("description") or ""),
             "tags": info.get("tags", []),
@@ -163,6 +153,7 @@ async def download_model(
     provider: Optional[str] = None,
     progress_callback: Optional[Callable] = None,
     thumbnail_url: Optional[str] = None,
+    thumbnail_type: Optional[str] = None,
     subfolder: Optional[str] = None,
     base_model: Optional[str] = None,
     page_url: Optional[str] = None,
@@ -257,24 +248,12 @@ async def download_model(
         model_id = catalog_id
         now = to_iso(get_now())
 
-        # Download thumbnail if provided (convert to max 400x400 webp)
-        thumb_rel = None
+        # Card thumbnail: a 400x400 webp poster, plus a small looping clip for video previews
+        card = {"thumbnail": None, "thumbnail_video": None}
         if thumbnail_url:
             try:
-                MAX_THUMB_DOWNLOAD = 12 * 1024 * 1024  # 12MB
-                async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
-                    resp = await client.get(thumbnail_url)
-                    resp.raise_for_status()
-                    if len(resp.content) > MAX_THUMB_DOWNLOAD:
-                        raise ValueError("Thumbnail response too large")
-                    THUMBNAILS_DIR.mkdir(parents=True, exist_ok=True)
-                    img = Image.open(BytesIO(resp.content))
-                    img.thumbnail((400, 400), Image.LANCZOS)
-                    buf = BytesIO()
-                    img.save(buf, format="WEBP", quality=85)
-                    thumb_path = THUMBNAILS_DIR / f"{model_id}.webp"
-                    thumb_path.write_bytes(buf.getvalue())
-                    thumb_rel = f"thumbnails/{model_id}.webp"
+                poster, clip = await thumbnails.fetch_card(thumbnail_url, thumbnail_type)
+                card = thumbnails.store_card(model_id, poster, clip)
             except Exception as e:
                 logger.warning(f"Failed to download thumbnail: {e}")
 
@@ -302,7 +281,8 @@ async def download_model(
             preservation=preservation,
             tags=tags or [],
             base_model=base_model or None,
-            thumbnail=thumb_rel,
+            thumbnail=card["thumbnail"],
+            thumbnail_video=card["thumbnail_video"],
             source=ModelSource(
                 url=source_url,
                 provider=provider or detect_provider(url) or "url",
@@ -318,7 +298,7 @@ async def download_model(
         # Marker first, bundle next, marker removed last; failure removes the bundle.
         publish_staged_bundle(model, tmp_path, staged_assets)
     except (Exception, asyncio.CancelledError):
-        (THUMBNAILS_DIR / f"{catalog_id}.webp").unlink(missing_ok=True)
+        thumbnails.remove_card(catalog_id)
         raise
     finally:
         shutil.rmtree(stage, ignore_errors=True)

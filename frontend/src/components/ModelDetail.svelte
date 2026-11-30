@@ -5,6 +5,7 @@
   import CreatePackage from './CreatePackage.svelte';
   import ModelDescription from './ModelDescription.svelte';
   import { api } from '../lib/api.js';
+  import { autoplayVideo } from '../lib/autoplayVideo.js';
   import { isSafeUrl, formatHostName } from '../lib/utils.js';
   import { onMount, onDestroy } from 'svelte';
 
@@ -78,6 +79,7 @@
 
   // Thumbnail
   let thumbUrl = $derived(model.thumbnail ? api.getThumbnailUrl(model.id) + '?t=' + thumbCacheBust : null);
+  let thumbVideoUrl = $derived(model.thumbnail_video ? api.getThumbnailVideoUrl(model.id) + '?t=' + thumbCacheBust : null);
   let uploadingThumb = $state(false);
   let thumbCacheBust = $state(Date.now());
 
@@ -350,10 +352,15 @@
 
     <!-- Thumbnail -->
     <div class="mb-6">
-      {#if thumbUrl}
+      {#if thumbUrl || thumbVideoUrl}
         <div class="relative group">
           <div class="w-full flex items-center justify-center bg-gray-900 rounded-lg border border-gray-700" style="max-height: 400px;">
-            <img src={thumbUrl} alt={model.name} class="max-w-full max-h-[400px] object-contain rounded-lg" />
+            {#if thumbVideoUrl}
+              <video use:autoplayVideo={thumbVideoUrl} poster={thumbUrl} muted loop playsinline disablepictureinpicture
+                     aria-label={model.name} class="max-w-full max-h-[400px] object-contain rounded-lg"></video>
+            {:else}
+              <img src={thumbUrl} alt={model.name} class="max-w-full max-h-[400px] object-contain rounded-lg" />
+            {/if}
           </div>
           {#if !hostContext}
             <div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex items-center justify-center gap-2">
