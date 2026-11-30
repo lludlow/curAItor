@@ -4,7 +4,6 @@ Status: council-reviewed design. Increments 1 (standalone sidecars, export, auth
 reads/writes, refresh, offline rebuild) and 2 (packages, variants, shards, projectors,
 selective acquisition, Create package, format metadata) are implemented. Increment 3
 (portable host sync, including the sync parts of criteria 4, 6, and 11) is not.
-Review disposition: [Council review](../code-review-2026-11-29.md).
 
 ## Purpose
 
