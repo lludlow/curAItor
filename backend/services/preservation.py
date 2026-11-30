@@ -189,7 +189,7 @@ async def capture_material(root: Path, prefix: str, provider: str, context: dict
                     if not isinstance(json.loads(data), (dict, list)):
                         raise ValueError('Linked workflow is not a JSON object or list')
                 embedded = None
-                if kind == 'preview' and not path.endswith('.mp4'):
+                if kind == 'preview' and not path.endswith(('.mp4', '.webm')):
                     try:
                         with Image.open(BytesIO(data)) as image:
                             embedded = image.info.get('workflow')
@@ -253,8 +253,10 @@ async def capture_material(root: Path, prefix: str, provider: str, context: dict
             url = image.get('url')
             if url:
                 suffix = Path(urlsplit(url).path).suffix.lower()
-                if suffix not in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4'):
-                    suffix = '.mp4' if image.get('type') == 'video' else '.image'
+                if image.get('type') == 'video' and suffix not in ('.mp4', '.webm'):
+                    suffix = '.mp4'  # Civitai sometimes names video previews .jpeg
+                elif suffix not in ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm'):
+                    suffix = '.image'
                 jobs.append(retrieve(url, f'previews/{index+1:02d}{suffix}', 'preview', label))
             meta = image.get('meta') or {}
             if isinstance(meta, dict):

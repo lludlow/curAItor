@@ -296,6 +296,33 @@ def test_refresh_builds_the_card_from_the_small_transcode(source, network, lib):
     assert (lib / ".curaitor" / rebuilt.thumbnail_video).read_bytes() == MP4
 
 
+def test_refresh_honors_video_type_on_a_jpeg_named_preview(source, network, lib):
+    """Civitai can publish a video preview under a .jpeg URL; the type field decides."""
+    routes, seen = network
+    jpeg_named = f"{CDN}/original=true/150302144.jpeg"
+    routes[jpeg_named] = BIG_MP4
+    source[1]["images"] = [{"url": jpeg_named, "type": "video", "meta": {}}]
+    path = lib / "loras/cinema.safetensors"
+    path.parent.mkdir()
+    path.write_bytes(PAYLOAD)
+    model = ModelMetadata(
+        name="cinema",
+        filename=path.name,
+        relative_path="loras/" + path.name,
+        category="loras",
+        source=ModelSource(
+            provider="civitai", url="https://civitai.com/models/10?modelVersionId=20"
+        ),
+    )
+    metadata.save_model(model)
+    asyncio.run(preservation.refresh_material(model.id))
+    current = metadata.load_model(model.id)
+    preview = next(f for f in current.preservation["files"] if f["kind"] == "preview")
+    assert preview["status"] == "captured" and preview["path"].endswith(".mp4")
+    assert (lib / ".curaitor" / current.thumbnail_video).read_bytes() == MP4
+    assert current.thumbnail and SMALL_CLIP in seen
+
+
 def test_refresh_falls_back_to_a_small_local_original(source, network, lib):
     routes, _ = network
     del routes[SMALL_CLIP]
