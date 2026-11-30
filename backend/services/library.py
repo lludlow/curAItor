@@ -393,6 +393,9 @@ def update_model_metadata(
                     model.source.commit = revision.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", revision) else None
                     model.source.filename = parsed_hf["filename"]
                     model.source.download_url = None
+                    # The previous provider's identity and digest no longer describe this source.
+                    model.source.model_id = model.source.version_id = model.source.file_id = None
+                    model.source.published_sha256 = None
                 elif "huggingface.co" in new_url or "hf.co" in new_url:
                     model.source.provider = "huggingface"
                 elif is_civitai_url(new_url):

@@ -418,4 +418,23 @@ def test_refresh_pins_branch_url_only_when_bytes_match(monkeypatch, isolated):
     seen = _hf_upstream(monkeypatch, DIGEST)
     asyncio.run(preservation.refresh_material(model.id))
     assert seen[0] == 'main'
-    assert metadata.load_model(model.id).source.commit == HF_COMMIT
+    current = metadata.load_model(model.id)
+    assert (current.source.commit, current.source.published_sha256) == (HF_COMMIT, DIGEST)
+
+
+def test_new_hf_source_clears_previous_provider_identity(isolated, client):
+    model = _hf_model(isolated, None)
+    model.source = ModelSource(provider='civitai', url='https://civitai.com/models/10?modelVersionId=20',
+                               model_id=10, version_id=20, file_id=30, published_sha256='e' * 64)
+    metadata.save_model(model)
+    client.put(f'/api/models/{model.id}', json={'source_url': f'https://huggingface.co/org/repo/tree/{HF_COMMIT}'})
+    source = metadata.load_model(model.id).source
+    assert (source.model_id, source.version_id, source.file_id, source.published_sha256) == (None,) * 4
+
+
+def test_refresh_refuses_branch_url_without_published_digest(monkeypatch, isolated):
+    model = _hf_model(isolated, 'https://huggingface.co/org/repo/blob/main/upstream-name.safetensors')
+    _hf_upstream(monkeypatch, None)
+    with pytest.raises(ValueError, match='publishes no SHA-256'):
+        asyncio.run(preservation.refresh_material(model.id))
+    assert metadata.load_model(model.id).source.commit is None

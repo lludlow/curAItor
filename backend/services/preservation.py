@@ -435,6 +435,11 @@ async def refresh_material(model_id: str):
         published = selected.get('sha256')
         context = {'info': info, 'files': files, 'parsed': {'repo_id': repo_id, 'filename': selected['filename']},
                    'sha256': published, 'repo_id': repo_id, 'commit': commit}
+        if unpinned_revision and not published:
+            # Without a published digest the bytes cannot be matched, so the branch's commit proves nothing.
+            raise ValueError(f'Hugging Face publishes no SHA-256 for this file on "{unpinned_revision}", so it '
+                             'cannot be matched to a commit. Set the source to a URL pinned to the commit you '
+                             'downloaded (…/tree/<commit> or …/blob/<commit>/<file>), then refresh.')
         if unpinned_revision and published and published.lower() != local_hash:
             # Upstream may simply have moved on; that is not evidence the local file is wrong.
             raise ValueError(f'The file on Hugging Face "{unpinned_revision}" no longer matches the local copy. '
@@ -506,6 +511,8 @@ async def refresh_material(model_id: str):
                     setattr(current.source, key, identity[key])
             elif provider == 'huggingface':
                 current.source.repo_id, current.source.commit = context['repo_id'], context['commit']
+                if published:
+                    current.source.published_sha256 = published.lower()
             _fill_like_download(current, provider, context, captured, card)
             record_verification(current, local_hash, current_stat, published=published)
             persist_model(current)
